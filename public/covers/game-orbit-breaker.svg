@@ -1,0 +1,111 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360" width="640" height="360">
+  <defs>
+    <linearGradient id="obBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#071112" />
+      <stop offset="55%" stop-color="#0a1622" />
+      <stop offset="100%" stop-color="#06080f" />
+    </linearGradient>
+    <radialGradient id="obGlow" cx="55%" cy="62%" r="48%">
+      <stop offset="0%" stop-color="#34d399" stop-opacity="0.35" />
+      <stop offset="55%" stop-color="#0ea5e9" stop-opacity="0.12" />
+      <stop offset="100%" stop-color="#000000" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="obBrick1" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#6ee7b7" stop-opacity="0.55" />
+      <stop offset="100%" stop-color="#10b981" stop-opacity="0.22" />
+    </linearGradient>
+    <linearGradient id="obBrick2" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#67e8f9" stop-opacity="0.52" />
+      <stop offset="100%" stop-color="#0284c7" stop-opacity="0.20" />
+    </linearGradient>
+    <linearGradient id="obBrick3" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#a5b4fc" stop-opacity="0.48" />
+      <stop offset="100%" stop-color="#4f46e5" stop-opacity="0.18" />
+    </linearGradient>
+    <linearGradient id="obPaddle" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#34d399" />
+      <stop offset="50%" stop-color="#ecfdf5" />
+      <stop offset="100%" stop-color="#22d3ee" />
+    </linearGradient>
+    <filter id="obBlur" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="7" result="b" />
+      <feMerge>
+        <feMergeNode in="b" />
+        <feMergeNode in="SourceGraphic" />
+      </feMerge>
+    </filter>
+  </defs>
+
+  <rect width="640" height="360" fill="url(#obBg)" />
+  <rect width="640" height="360" fill="url(#obGlow)" />
+
+  <!-- Subtle Horizon Grid -->
+  <g stroke="#ffffff" stroke-opacity="0.05" stroke-width="1">
+    <path d="M0 180 H640 M0 240 H640 M0 300 H640" />
+    <path d="M128 0 V360 M256 0 V360 M384 0 V360 M512 0 V360" />
+  </g>
+
+  <!-- Frosted Glass Brick Rows -->
+  <g stroke="#ffffff" stroke-opacity="0.34" stroke-width="1.2">
+    <!-- Row 1 -->
+    <rect x="64" y="42" width="94" height="24" rx="8" fill="url(#obBrick1)" />
+    <rect x="170" y="42" width="94" height="24" rx="8" fill="url(#obBrick1)" />
+    <rect x="276" y="42" width="94" height="24" rx="8" fill="url(#obBrick1)" />
+    <rect x="382" y="42" width="94" height="24" rx="8" fill="url(#obBrick1)" />
+    <rect x="488" y="42" width="94" height="24" rx="8" fill="url(#obBrick1)" />
+
+    <!-- Row 2 -->
+    <rect x="64" y="76" width="94" height="24" rx="8" fill="url(#obBrick2)" />
+    <rect x="170" y="76" width="94" height="24" rx="8" fill="url(#obBrick2)" />
+    <rect x="276" y="76" width="94" height="24" rx="8" fill="url(#obBrick2)" opacity="0.28" />
+    <rect x="382" y="76" width="94" height="24" rx="8" fill="url(#obBrick2)" />
+    <rect x="488" y="76" width="94" height="24" rx="8" fill="url(#obBrick2)" />
+
+    <!-- Row 3 -->
+    <rect x="64" y="110" width="94" height="24" rx="8" fill="url(#obBrick3)" />
+    <rect x="170" y="110" width="94" height="24" rx="8" fill="url(#obBrick3)" />
+    <rect x="382" y="110" width="94" height="24" rx="8" fill="url(#obBrick3)" />
+    <rect x="488" y="110" width="94" height="24" rx="8" fill="url(#obBrick3)" />
+  </g>
+
+  <!-- Shattered Glass Shards -->
+  <g fill="#67e8f9" fill-opacity="0.5" stroke="#ecfeff" stroke-opacity="0.7" stroke-width="1">
+    <polygon points="304,116 318,122 308,132" />
+    <polygon points="334,104 344,114 328,118" />
+    <polygon points="318,136 330,144 316,148" />
+  </g>
+
+  <!-- Glowing Emerald Ball Trail -->
+  <path
+    d="M214 298 Q 272 222 346 168"
+    fill="none"
+    stroke="#34d399"
+    stroke-width="14"
+    stroke-linecap="round"
+    stroke-opacity="0.24"
+    filter="url(#obBlur)"
+  />
+  <path
+    d="M220 292 Q 276 220 346 168"
+    fill="none"
+    stroke="#6ee7b7"
+    stroke-width="4"
+    stroke-linecap="round"
+    stroke-dasharray="2 10"
+  />
+
+  <!-- Glowing Emerald Ball -->
+  <g filter="url(#obBlur)">
+    <circle cx="348" cy="166" r="18" fill="#10b981" fill-opacity="0.4" />
+    <circle cx="348" cy="166" r="11" fill="#34d399" />
+    <circle cx="348" cy="166" r="6" fill="#ecfdf5" />
+  </g>
+
+  <!-- Luminous Glass Paddle -->
+  <g filter="url(#obBlur)">
+    <rect x="176" y="302" width="164" height="16" rx="8" fill="url(#obPaddle)" />
+  </g>
+  <rect x="186" y="304.5" width="144" height="4" rx="2" fill="#ffffff" fill-opacity="0.75" />
+
+  <rect x="0.75" y="0.75" width="638.5" height="358.5" fill="none" stroke="#ffffff" stroke-opacity="0.14" stroke-width="1.5" />
+</svg>

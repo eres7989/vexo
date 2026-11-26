@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600" width="600" height="600">
+  <defs>
+    <linearGradient id="tpBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#2c351f" />
+      <stop offset="50%" stop-color="#192014" />
+      <stop offset="100%" stop-color="#0d110c" />
+    </linearGradient>
+    <radialGradient id="tpWarm" cx="35%" cy="30%" r="72%">
+      <stop offset="0%" stop-color="#d9c98a" stop-opacity="0.48" />
+      <stop offset="45%" stop-color="#84a94c" stop-opacity="0.28" />
+      <stop offset="100%" stop-color="#192014" stop-opacity="0" />
+    </radialGradient>
+    <radialGradient id="tpGold" cx="72%" cy="74%" r="55%">
+      <stop offset="0%" stop-color="#e9d8a6" stop-opacity="0.34" />
+      <stop offset="50%" stop-color="#6b8042" stop-opacity="0.18" />
+      <stop offset="100%" stop-color="#000000" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="tpRing" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#fef9c3" stop-opacity="0.72" />
+      <stop offset="50%" stop-color="#a3be74" stop-opacity="0.24" />
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0.55" />
+    </linearGradient>
+    <filter id="tpGlow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="14" result="b" />
+      <feMerge>
+        <feMergeNode in="b" />
+        <feMergeNode in="SourceGraphic" />
+      </feMerge>
+    </filter>
+  </defs>
+
+  <rect width="600" height="600" fill="url(#tpBg)" />
+  <rect width="600" height="600" fill="url(#tpWarm)" />
+  <rect width="600" height="600" fill="url(#tpGold)" />
+
+  <!-- Radial Prism Waves -->
+  <g fill="none" stroke="#e9d8a6" stroke-opacity="0.14">
+    <circle cx="300" cy="300" r="245" stroke-width="1.5" />
+    <circle cx="300" cy="300" r="205" stroke-width="1" />
+    <circle cx="300" cy="300" r="165" stroke-width="1.5" stroke-dasharray="14 10" />
+  </g>
+
+  <!-- Translucent Glass Vinyl Ring -->
+  <circle cx="300" cy="300" r="142" fill="#ffffff" fill-opacity="0.06" stroke="url(#tpRing)" stroke-width="3" />
+  <circle cx="300" cy="300" r="110" fill="none" stroke="#ffffff" stroke-opacity="0.14" stroke-width="1.5" />
+  <circle cx="300" cy="300" r="78" fill="#a3be74" fill-opacity="0.14" stroke="#fef9c3" stroke-opacity="0.32" stroke-width="1.5" />
+
+  <!-- Specular Vinyl Arcs -->
+  <path d="M180 230 A142 142 0 0 1 360 170" fill="none" stroke="#ffffff" stroke-opacity="0.55" stroke-width="4" stroke-linecap="round" filter="url(#tpGlow)" />
+  <path d="M418 372 A142 142 0 0 1 244 430" fill="none" stroke="#e9d8a6" stroke-opacity="0.45" stroke-width="3" stroke-linecap="round" />
+
+  <!-- Center Spindle Orb -->
+  <circle cx="300" cy="300" r="32" fill="#fef3c7" fill-opacity="0.18" stroke="#fef9c3" stroke-opacity="0.6" stroke-width="2" />
+  <circle cx="300" cy="300" r="11" fill="#0f140d" stroke="#fef3c7" stroke-opacity="0.8" stroke-width="2" />
+
+  <!-- Subtle Floating Bokeh -->
+  <circle cx="132" cy="146" r="18" fill="#fef08a" fill-opacity="0.12" />
+  <circle cx="476" cy="162" r="24" fill="#bef264" fill-opacity="0.10" />
+  <circle cx="448" cy="458" r="16" fill="#fef08a" fill-opacity="0.11" />
+</svg>

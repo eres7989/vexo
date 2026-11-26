@@ -1,0 +1,132 @@
+import React, { useMemo } from 'react';
+import { useAppStore } from '../../store/useAppStore';
+import type { CinemaItem } from '../../types/media';
+import { WatchHeroBillboard } from '../cinema/WatchHeroBillboard';
+import { WatchMediaRail } from '../cinema/WatchMediaRail';
+
+function getAnimeDedupeKey(item: CinemaItem): string {
+  return item.anilistId ? `anilist-${item.anilistId}` : item.id;
+}
+
+function dedupeAnime(items: CinemaItem[]): CinemaItem[] {
+  const seen = new Set<string>();
+  const result: CinemaItem[] = [];
+  for (const item of items) {
+    const key = getAnimeDedupeKey(item);
+    if (!seen.has(key)) {
+      seen.add(key);
+      result.push(item);
+    }
+  }
+  return result;
+}
+
+function isAnimeMovieItem(item: CinemaItem): boolean {
+  return (
+    item.mediaType === 'movie' ||
+    /\bmovie\b/i.test(item.subtitle || '') ||
+    item.genres.some((g) => /\bmovie\b/i.test(g))
+  );
+}
+
+export const AnimeHubView: React.FC = () => {
+  const { watchHub, anime, openCinema, favoriteIds, toggleFavorite } = useAppStore();
+
+  const showcaseData = useMemo(() => {
+    const allAnime = dedupeAnime([
+      ...(watchHub?.anime || []),
+      ...(watchHub?.animeMovies || []),
+      ...anime,
+    ]);
+
+    const animeMovies = dedupeAnime([
+      ...(watchHub?.animeMovies || []),
+      ...allAnime.filter(isAnimeMovieItem),
+    ]);
+
+    const animeMovieKeys = new Set(animeMovies.map(getAnimeDedupeKey));
+    const animeSeries = allAnime.filter(
+      (item) => !isAnimeMovieItem(item) && !animeMovieKeys.has(getAnimeDedupeKey(item))
+    );
+    const topAnime = (watchHub?.anime?.length ? dedupeAnime(watchHub.anime) : allAnime).slice(0, 10);
+
+    const bannerHero = allAnime.filter((item) => Boolean(item.banner)).slice(0, 5);
+    const heroAnime = bannerHero.length > 0 ? bannerHero : allAnime.slice(0, 5);
+
+    const actionShounen = allAnime.filter((item) =>
+      item.genres.some((g) => /action|adventure|martial/i.test(g))
+    );
+    const fantasySciFi = allAnime.filter((item) =>
+      item.genres.some((g) => /fantasy|sci-fi|mecha|magic|supernatural/i.test(g))
+    );
+    const mysteryDramaThriller = allAnime.filter((item) =>
+      item.genres.some((g) => /mystery|drama|thriller|psychological|horror/i.test(g))
+    );
+
+    return {
+      heroAnime,
+      topAnime,
+      animeSeries,
+      animeMovies,
+      actionShounen,
+      fantasySciFi,
+      mysteryDramaThriller,
+    };
+  }, [watchHub, anime]);
+
+  return (
+    <div className="space-y-6 pb-8">
+      <WatchHeroBillboard
+        items={showcaseData.heroAnime}
+        favoriteIds={favoriteIds}
+        onPlay={(item) => openCinema(item)}
+        onToggleFavorite={(item) => void toggleFavorite(item, 'anime')}
+      />
+
+      <div className="space-y-8 pt-2">
+        <WatchMediaRail
+          title="Top Trending Anime"
+          items={showcaseData.topAnime}
+          variant="top10"
+          onSelect={(item) => openCinema(item)}
+          favoriteIds={favoriteIds}
+        />
+        <WatchMediaRail
+          title="Anime Series"
+          items={showcaseData.animeSeries}
+          variant="landscape"
+          onSelect={(item) => openCinema(item)}
+          favoriteIds={favoriteIds}
+        />
+        <WatchMediaRail
+          title="Anime Movies"
+          items={showcaseData.animeMovies}
+          variant="portrait"
+          onSelect={(item) => openCinema(item)}
+          favoriteIds={favoriteIds}
+        />
+        <WatchMediaRail
+          title="Action & Shounen"
+          items={showcaseData.actionShounen}
+          variant="portrait"
+          onSelect={(item) => openCinema(item)}
+          favoriteIds={favoriteIds}
+        />
+        <WatchMediaRail
+          title="Fantasy & Sci-Fi"
+          items={showcaseData.fantasySciFi}
+          variant="landscape"
+          onSelect={(item) => openCinema(item)}
+          favoriteIds={favoriteIds}
+        />
+        <WatchMediaRail
+          title="Mystery, Drama & Thriller"
+          items={showcaseData.mysteryDramaThriller}
+          variant="portrait"
+          onSelect={(item) => openCinema(item)}
+          favoriteIds={favoriteIds}
+        />
+      </div>
+    </div>
+  );
+};

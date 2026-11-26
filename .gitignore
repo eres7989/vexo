@@ -1,0 +1,9 @@
+node_modules/
+dist/
+dist-server/
+media/
+.env
+.env.*
+!.env.example
+.venv/
+*.log

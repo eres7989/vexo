@@ -1,0 +1,14 @@
+services:
+  - type: web
+    name: liquid-glass-media-hub
+    runtime: docker
+    plan: free
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: "10000"
+      - key: PYTHON_BIN
+        value: /opt/venv/bin/python

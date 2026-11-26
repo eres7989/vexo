@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360" width="640" height="360">
+  <defs>
+    <linearGradient id="psBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#070a12" />
+      <stop offset="55%" stop-color="#0c1220" />
+      <stop offset="100%" stop-color="#140914" />
+    </linearGradient>
+    <radialGradient id="psRubyGlow" cx="76%" cy="38%" r="34%">
+      <stop offset="0%" stop-color="#fb7185" stop-opacity="0.45" />
+      <stop offset="50%" stop-color="#e11d48" stop-opacity="0.15" />
+      <stop offset="100%" stop-color="#000000" stop-opacity="0" />
+    </radialGradient>
+    <radialGradient id="psCyanGlow" cx="38%" cy="55%" r="44%">
+      <stop offset="0%" stop-color="#22d3ee" stop-opacity="0.28" />
+      <stop offset="100%" stop-color="#000000" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="psSeg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ecfeff" />
+      <stop offset="50%" stop-color="#22d3ee" />
+      <stop offset="100%" stop-color="#0891b2" />
+    </linearGradient>
+    <filter id="psBlur" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="7" result="b" />
+      <feMerge>
+        <feMergeNode in="b" />
+        <feMergeNode in="SourceGraphic" />
+      </feMerge>
+    </filter>
+  </defs>
+
+  <rect width="640" height="360" fill="url(#psBg)" />
+  <rect width="640" height="360" fill="url(#psCyanGlow)" />
+  <rect width="640" height="360" fill="url(#psRubyGlow)" />
+
+  <!-- Dark Glass Grid -->
+  <g stroke="#ffffff" stroke-opacity="0.065" stroke-width="1">
+    <path d="M0 45 H640 M0 90 H640 M0 135 H640 M0 180 H640 M0 225 H640 M0 270 H640 M0 315 H640" />
+    <path d="M80 0 V360 M160 0 V360 M240 0 V360 M320 0 V360 M400 0 V360 M480 0 V360 M560 0 V360" />
+  </g>
+
+  <!-- Segmented Cyan/White Neon Serpent -->
+  <g filter="url(#psBlur)">
+    <rect x="88" y="252" width="32" height="32" rx="10" fill="#0e7490" fill-opacity="0.55" stroke="#67e8f9" stroke-opacity="0.4" />
+    <rect x="128" y="252" width="32" height="32" rx="10" fill="#0891b2" fill-opacity="0.65" stroke="#67e8f9" stroke-opacity="0.5" />
+    <rect x="168" y="252" width="32" height="32" rx="10" fill="#06b6d4" fill-opacity="0.75" stroke="#a5f3fc" stroke-opacity="0.6" />
+    <rect x="168" y="212" width="32" height="32" rx="10" fill="#06b6d4" fill-opacity="0.82" stroke="#a5f3fc" stroke-opacity="0.7" />
+    <rect x="168" y="172" width="32" height="32" rx="10" fill="#22d3ee" fill-opacity="0.88" stroke="#cffafe" stroke-opacity="0.75" />
+    <rect x="208" y="172" width="32" height="32" rx="10" fill="#22d3ee" stroke="#cffafe" stroke-opacity="0.82" />
+    <rect x="248" y="172" width="32" height="32" rx="10" fill="#67e8f9" stroke="#ecfeff" stroke-opacity="0.88" />
+    <rect x="288" y="172" width="32" height="32" rx="10" fill="#67e8f9" stroke="#ecfeff" stroke-opacity="0.9" />
+    <rect x="288" y="132" width="32" height="32" rx="10" fill="#a5f3fc" stroke="#ffffff" stroke-opacity="0.92" />
+    <rect x="328" y="132" width="34" height="34" rx="11" fill="url(#psSeg)" stroke="#ffffff" stroke-width="1.5" />
+  </g>
+  <!-- Serpent Head Eyes -->
+  <circle cx="352" cy="143" r="3" fill="#083344" />
+  <circle cx="352" cy="155" r="3" fill="#083344" />
+
+  <!-- Glowing Ruby Prism Target -->
+  <g filter="url(#psBlur)">
+    <polygon points="486,104 522,140 486,176 450,140" fill="#f43f5e" fill-opacity="0.85" stroke="#ffe4e6" stroke-width="2" />
+    <polygon points="486,118 508,140 486,162 464,140" fill="#fda4af" />
+  </g>
+  <polygon points="486,118 508,140 486,140" fill="#ffffff" fill-opacity="0.55" />
+
+  <rect x="0.75" y="0.75" width="638.5" height="358.5" fill="none" stroke="#ffffff" stroke-opacity="0.14" stroke-width="1.5" />
+</svg>

@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600" width="600" height="600">
+  <defs>
+    <linearGradient id="cfBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#131621" />
+      <stop offset="55%" stop-color="#0b0d13" />
+      <stop offset="100%" stop-color="#08090d" />
+    </linearGradient>
+    <radialGradient id="cfAurora1" cx="28%" cy="24%" r="65%">
+      <stop offset="0%" stop-color="#34d399" stop-opacity="0.26" />
+      <stop offset="55%" stop-color="#22d3ee" stop-opacity="0.10" />
+      <stop offset="100%" stop-color="#000000" stop-opacity="0" />
+    </radialGradient>
+    <radialGradient id="cfAurora2" cx="76%" cy="76%" r="58%">
+      <stop offset="0%" stop-color="#6366f1" stop-opacity="0.24" />
+      <stop offset="60%" stop-color="#0ea5e9" stop-opacity="0.08" />
+      <stop offset="100%" stop-color="#000000" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="cfGlassRim" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.34" />
+      <stop offset="50%" stop-color="#ffffff" stop-opacity="0.08" />
+      <stop offset="100%" stop-color="#34d399" stop-opacity="0.22" />
+    </linearGradient>
+    <linearGradient id="cfWave" x1="0%" y1="50%" x2="100%" y2="50%">
+      <stop offset="0%" stop-color="#6ee7b7" />
+      <stop offset="50%" stop-color="#ffffff" />
+      <stop offset="100%" stop-color="#67e8f9" />
+    </linearGradient>
+    <filter id="cfGlow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="8" result="b" />
+      <feMerge>
+        <feMergeNode in="b" />
+        <feMergeNode in="SourceGraphic" />
+      </feMerge>
+    </filter>
+  </defs>
+
+  <rect width="600" height="600" fill="url(#cfBg)" />
+  <rect width="600" height="600" fill="url(#cfAurora1)" />
+  <rect width="600" height="600" fill="url(#cfAurora2)" />
+
+  <!-- Liquid Glass Inner Frame -->
+  <rect x="88" y="88" width="424" height="424" rx="76" fill="#ffffff" fill-opacity="0.04" stroke="url(#cfGlassRim)" stroke-width="2" />
+  <circle cx="300" cy="300" r="136" fill="#ffffff" fill-opacity="0.035" stroke="#ffffff" stroke-opacity="0.14" stroke-width="1.5" />
+
+  <!-- Minimalist Waveform Emblem -->
+  <g stroke="url(#cfWave)" stroke-width="12" stroke-linecap="round" filter="url(#cfGlow)">
+    <line x1="216" y1="274" x2="216" y2="326" />
+    <line x1="258" y1="236" x2="258" y2="364" />
+    <line x1="300" y1="204" x2="300" y2="396" />
+    <line x1="342" y1="244" x2="342" y2="356" />
+    <line x1="384" y1="274" x2="384" y2="326" />
+  </g>
+</svg>
