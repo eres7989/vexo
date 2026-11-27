@@ -548,6 +548,8 @@ export const useAppStore = create<AppState>((set, get) => {
   const failedTrackIds = new Set<string>();
   let consecutiveAutoSkips = 0;
   let isLoadingNewTrack = false;
+  let isTogglingPlay = false;
+  let lastManualToggleAt = 0;
 
   const MAX_FAILED_TRACK_IDS = 200;
   const markTrackFailed = (id: string) => {
@@ -821,6 +823,10 @@ export const useAppStore = create<AppState>((set, get) => {
   };
   el.onerror = () => {
     if (isLoadingNewTrack || !el.src) return;
+    if (Date.now() - lastManualToggleAt < 4000) {
+      set({ isPlaying: false });
+      return;
+    }
     const cur = get().currentTrack;
     if (cur && consecutiveAutoSkips < 4) {
       markTrackFailed(cur.id);
@@ -1188,15 +1194,26 @@ export const useAppStore = create<AppState>((set, get) => {
     },
 
     togglePlay: async () => {
-      const { currentTrack, isPlaying } = get();
-      if (!currentTrack) return;
-      const el = audioEngine.getElement();
-      if (!el.src) {
-        await get().playTrack(currentTrack);
-        return;
+      const { currentTrack } = get();
+      if (!currentTrack || isTogglingPlay || isLoadingNewTrack) return;
+      lastManualToggleAt = Date.now();
+      isTogglingPlay = true;
+      try {
+        const el = audioEngine.getElement();
+        if (!el.src || el.error) {
+          await get().playTrack(currentTrack);
+          return;
+        }
+        const wantPlaying = el.paused;
+        try {
+          await audioEngine.togglePlay(wantPlaying);
+          set({ isPlaying: !el.paused });
+        } catch {
+          set({ isPlaying: !el.paused });
+        }
+      } finally {
+        isTogglingPlay = false;
       }
-      await audioEngine.togglePlay(!isPlaying);
-      set({ isPlaying: !isPlaying });
     },
 
     nextTrack: async () => {

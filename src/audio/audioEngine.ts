@@ -77,7 +77,14 @@ class AudioEngine {
       await this.ctx.resume().catch(() => {});
     }
     if (playing) {
-      await this.audio.play();
+      try {
+        await this.audio.play();
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') {
+          return;
+        }
+        throw err;
+      }
     } else {
       this.audio.pause();
     }
