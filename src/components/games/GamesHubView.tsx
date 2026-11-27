@@ -359,9 +359,14 @@ export const GamesHubView: React.FC = () => {
         })
         .slice(0, 20);
 
-    const featured = allGames
-      .filter((g) => g.playMode === 'builtin' || g.playMode === 'embed')
-      .slice(0, 16);
+    const builtinGames = allGames.filter((g) => g.playMode === 'builtin');
+    const pitbPlayable = allGames.filter(
+      (g) => g.playMode === 'embed' && g.id.startsWith('pitb-')
+    );
+    const otherEmbedGames = allGames.filter(
+      (g) => g.playMode === 'embed' && !g.id.startsWith('pitb-')
+    );
+    const featured = [...builtinGames, ...pitbPlayable, ...otherEmbedGames].slice(0, 16);
 
     const newest = allGames.slice(0, 20);
 

@@ -25,6 +25,13 @@ interface AnimeServerOption {
   iframe: string;
 }
 
+interface AnimeSubtitleTrack {
+  file: string;
+  label: string;
+  kind: string;
+  default?: boolean;
+}
+
 interface ZanixEpisode {
   id: string;
   number: number;
@@ -75,6 +82,7 @@ export const CinemaPlayerModal: React.FC = () => {
   const [animeServers, setAnimeServers] = useState<AnimeServerOption[]>([]);
   const [animeServerIndex, setAnimeServerIndex] = useState<number>(0);
   const [animeResolvedKey, setAnimeResolvedKey] = useState<string>('');
+  const [animeSubtitles, setAnimeSubtitles] = useState<AnimeSubtitleTrack[]>([]);
 
   // Background health monitor & auto-failover states
   const [isBuffering, setIsBuffering] = useState<boolean>(false);
@@ -84,6 +92,7 @@ export const CinemaPlayerModal: React.FC = () => {
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const lastKnownPositionRef = useRef<number>(0);
   const hasStartedPlayingRef = useRef<boolean>(false);
+  const iframeLoadedRef = useRef<boolean>(false);
   const bufferingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const loadTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const toastTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -313,6 +322,7 @@ export const CinemaPlayerModal: React.FC = () => {
     setCurTime(0);
     setAnimeServers([]);
     setAnimeServerIndex(0);
+    setAnimeSubtitles([]);
     setMovieServerIndex(0);
     lastKnownPositionRef.current = 0;
     hasStartedPlayingRef.current = false;
@@ -386,11 +396,37 @@ export const CinemaPlayerModal: React.FC = () => {
 
       fetch(embedUrl, { signal: controller.signal })
         .then((r) => r.json())
-        .then((data: { servers?: AnimeServerOption[] }) => {
+        .then(async (data: { servers?: AnimeServerOption[] }) => {
           if (cancelled) return;
           const list = data.servers || [];
           setAnimeServers(list);
           setAnimeServerIndex(0);
+
+          // Try resolving direct HLS + VTT subtitles through same-IP backend proxy first (zero iframe/sandbox issues)
+          for (let i = 0; i < list.length; i++) {
+            const srv = list[i];
+            if (!srv?.iframe || cancelled) continue;
+            try {
+              const directRes = await fetch(
+                `/api/anime/direct-sources?url=${encodeURIComponent(srv.iframe)}`,
+                { signal: controller.signal }
+              );
+              if (!directRes.ok) continue;
+              const directData = (await directRes.json()) as {
+                streamUrl?: string;
+                tracks?: AnimeSubtitleTrack[];
+              };
+              if (cancelled) return;
+              if (directData?.streamUrl) {
+                setAnimeServerIndex(i);
+                setAnimeSubtitles(Array.isArray(directData.tracks) ? directData.tracks : []);
+                setResolvedUrl(directData.streamUrl);
+                return;
+              }
+            } catch {
+              // try next server
+            }
+          }
         })
         .catch(() => {})
         .finally(() => {
@@ -495,14 +531,15 @@ export const CinemaPlayerModal: React.FC = () => {
     };
   }, [activeCinema?.kind, resolvedUrl, showTrailer, triggerNextAnimeServer, triggerNextMovieServer]);
 
-  // Initial stream watchdog: if stream doesn't start in 14s, auto-failover
+  // Initial stream watchdog: only failover if embed frame fails to finish loading within 14s
   useEffect(() => {
     if (loadTimeoutRef.current) clearTimeout(loadTimeoutRef.current);
     hasStartedPlayingRef.current = false;
+    iframeLoadedRef.current = false;
     setIsBuffering(false);
 
     loadTimeoutRef.current = setTimeout(() => {
-      if (!hasStartedPlayingRef.current && !resolvedUrl && !showTrailer) {
+      if (!hasStartedPlayingRef.current && !iframeLoadedRef.current && !resolvedUrl && !showTrailer) {
         if (activeCinema?.kind === 'anime' && animeServers.length > 1) {
           triggerNextAnimeServer('load_timeout');
         } else if (activeCinema?.kind !== 'anime' && (activeCinema?.tmdbId || resolvedTmdbId)) {
@@ -530,24 +567,54 @@ export const CinemaPlayerModal: React.FC = () => {
     triggerNextMovieServer,
   ]);
 
-  // Attach HLS.js or native video
+  // Attach HLS.js or native video (including proxied anime HLS manifests without .m3u8 extension)
   useEffect(() => {
     const video = videoRef.current;
     if (!video || !resolvedUrl) return;
 
+    const isHlsSource =
+      resolvedUrl.includes('.m3u8') || resolvedUrl.includes('/api/anime/hls-proxy');
+
     let hls: Hls | null = null;
-    if (resolvedUrl.includes('.m3u8') && Hls.isSupported()) {
+    if (isHlsSource && Hls.isSupported()) {
       hls = new Hls();
+      hls.on(Hls.Events.ERROR, (_event, data) => {
+        if (data?.fatal) {
+          hls?.destroy();
+          hls = null;
+          // Fall back to iframe clean-player if direct anime HLS stream fails fatally
+          if (activeCinema?.kind === 'anime') {
+            setResolvedUrl('');
+          } else {
+            setErrorMsg('Video stream failed to load. Try an alternate server or trailer.');
+          }
+        }
+      });
       hls.loadSource(resolvedUrl);
       hls.attachMedia(video);
+      video.play().catch(() => {});
     } else {
       video.src = resolvedUrl;
+      if (latchedResumeSec > 5) {
+        video.addEventListener(
+          'loadedmetadata',
+          () => {
+            try {
+              video.currentTime = latchedResumeSec;
+            } catch {
+              // ignore
+            }
+          },
+          { once: true }
+        );
+      }
+      video.play().catch(() => {});
     }
 
     return () => {
       if (hls) hls.destroy();
     };
-  }, [resolvedUrl]);
+  }, [resolvedUrl, activeCinema?.kind, latchedResumeSec]);
 
   if (!activeCinema) return null;
 
@@ -764,6 +831,7 @@ export const CinemaPlayerModal: React.FC = () => {
                   <video
                     ref={videoRef}
                     playsInline
+                    crossOrigin="anonymous"
                     onTimeUpdate={(e) => {
                       const t = e.currentTarget.currentTime;
                       setCurTime(t);
@@ -775,8 +843,19 @@ export const CinemaPlayerModal: React.FC = () => {
                     onClick={toggleVideoPlay}
                     className="w-full h-full object-contain cursor-pointer"
                   >
-                    {subtitleBlobUrl && (
+                    {subtitleBlobUrl ? (
                       <track kind="subtitles" src={subtitleBlobUrl} srcLang="en" label="Custom" default />
+                    ) : (
+                      animeSubtitles.map((sub, idx) => (
+                        <track
+                          key={`${sub.file}-${idx}`}
+                          kind={sub.kind === 'subtitles' ? 'subtitles' : 'captions'}
+                          src={sub.file}
+                          srcLang="en"
+                          label={sub.label || 'English'}
+                          default={Boolean(sub.default || idx === 0)}
+                        />
+                      ))
                     )}
                   </video>
                 ) : activeCinema.kind === 'anime' && animeCleanIframeUrl ? (
@@ -801,9 +880,16 @@ export const CinemaPlayerModal: React.FC = () => {
                     key={`${currentTmdbId}-${isTvSeries ? effectiveSeason : activeSeasonNumber}-${activeEpisodeNumber}-${movieServerIndex}-${latchedResumeSec}`}
                     title={`${activeCinema.title} ${isTvSeries ? `S${effectiveSeason} E${activeEpisodeNumber}` : isEpisodeBased ? `Ep ${activeEpisodeNumber}` : ''}`}
                     src={streamEmbedUrl}
+                    onLoad={() => {
+                      iframeLoadedRef.current = true;
+                      if (loadTimeoutRef.current) {
+                        clearTimeout(loadTimeoutRef.current);
+                        loadTimeoutRef.current = null;
+                      }
+                    }}
                     sandbox="allow-scripts allow-same-origin allow-forms allow-presentation"
                     referrerPolicy="no-referrer"
-                    allow="autoplay; encrypted-media; fullscreen; picture-in-picture"
+                    allow="autoplay; encrypted-media; fullscreen"
                     allowFullScreen
                     className="w-full h-full border-0 bg-black"
                   />

@@ -819,6 +819,44 @@ async function proxyYTStream(
   }
 }
 
+export async function resolveYtAudioTarget(
+  rawVideoId: string
+): Promise<
+  | { mode: 'stream'; url: string; direct: boolean; meta: { title: string; artist: string } | null }
+  | { mode: 'yt_iframe'; videoId: string; meta: { title: string; artist: string } | null }
+  | null
+> {
+  const videoId = String(rawVideoId || '').replace(/^yt-/, '').trim();
+  if (!YT_VIDEO_ID_RE.test(videoId)) return null;
+
+  const meta = await resolveTrackMetaForVideo(videoId).catch(() => null);
+  const direct = await resolveYTMusicStream(videoId).catch(() => null);
+  if (direct?.url) {
+    return {
+      mode: 'stream',
+      url: `/api/music/yt-stream?id=${encodeURIComponent(videoId)}`,
+      direct: true,
+      meta,
+    };
+  }
+
+  const saavnEnc = await resolveSaavnEncForYouTube(videoId).catch(() => null);
+  if (saavnEnc) {
+    return {
+      mode: 'stream',
+      url: `/api/music/saavn-stream?enc=${encodeURIComponent(saavnEnc)}`,
+      direct: false,
+      meta,
+    };
+  }
+
+  return {
+    mode: 'yt_iframe',
+    videoId,
+    meta,
+  };
+}
+
 export async function proxyYTAudioStream(req: Request, res: Response, rawVideoId: string): Promise<void> {
   return proxyYTStream(req, res, rawVideoId, 'audio');
 }
@@ -857,15 +895,75 @@ function cleanVideoSearchField(raw: string): string {
   return stripped || String(raw || '').trim();
 }
 
+const SPAM_VIDEO_CHANNELS = new Set([
+  'hypemusic',
+  'music audio',
+  'musicklife',
+  'beatstream',
+  'covers culture',
+  'karaoke all keys',
+  'lyrics hub',
+  'audio hub',
+  'top lyrics',
+  'vibe music',
+  'syrebralvibes',
+]);
+
+function normalizeVideoToken(s: string): string {
+  return String(s || '')
+    .toLowerCase()
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 function scoreOfficialVideoCandidate(
   title: string,
   channel: string,
   idx: number,
-  variant: MusicVideoVariant = 'official'
+  variant: MusicVideoVariant = 'official',
+  expectedArtist = '',
+  expectedTitle = ''
 ): number {
   const tLow = title.toLowerCase();
   const chLow = channel.toLowerCase();
+  const normCh = normalizeVideoToken(channel);
+  const normTitle = normalizeVideoToken(title);
+  const normArtist = normalizeVideoToken(expectedArtist);
+  const normExpectedTitle = normalizeVideoToken(expectedTitle);
   let score = Math.max(0, 10 - idx);
+
+  if (normExpectedTitle) {
+    const titleWords = normExpectedTitle.split(' ').filter((w) => w.length >= 2);
+    const matchesPhrase = normTitle.includes(normExpectedTitle);
+    const matchedWords = titleWords.filter((w) => normTitle.includes(w));
+    if (matchesPhrase) {
+      score += 90;
+    } else if (titleWords.length > 0 && matchedWords.length >= Math.ceil(titleWords.length * 0.7)) {
+      score += 55;
+    } else if (matchedWords.length === 0) {
+      score -= 130;
+    }
+  }
+
+  const artistCompact = normArtist.replace(/\s+/g, '');
+  const chCompact = normCh.replace(/\s+/g, '');
+  const artistMatchedInChannel = Boolean(
+    normArtist &&
+      normArtist.length >= 2 &&
+      !GENERIC_VIDEO_UPLOADERS.has(normArtist) &&
+      (chCompact.includes(artistCompact) ||
+        normArtist
+          .split(' ')
+          .filter((w) => w.length >= 3)
+          .some((w) => normCh.includes(w)))
+  );
+
+  if (SPAM_VIDEO_CHANNELS.has(normCh) || /\b(?:karaoke|covers?\s*culture|beatstream)\b/i.test(chLow)) {
+    score -= 70;
+  }
 
   if (variant === 'lyric') {
     if (tLow.includes('official lyric video') || tLow.includes('official lyrics video')) score += 60;
@@ -873,7 +971,8 @@ function scoreOfficialVideoCandidate(
     else if (tLow.includes('with lyrics')) score += 32;
     else if (tLow.includes('lyric')) score += 22;
 
-    if (chLow.includes('official')) score += 10;
+    if (artistMatchedInChannel) score += 35;
+    if (chLow.includes('vevo') || chLow.includes('official')) score += 12;
 
     for (const penalty of ['reaction', 'karaoke', '8d audio', 'slowed', 'reverb', 'nightcore']) {
       if (tLow.includes(penalty)) score -= 45;
@@ -892,10 +991,14 @@ function scoreOfficialVideoCandidate(
   else if (tLow.includes('music video')) score += 20;
   else if (tLow.includes('official')) score += 10;
 
-  if (chLow.includes('vevo') || chLow.includes('official')) score += 15;
+  if (artistMatchedInChannel) score += 55;
+  if (chLow.includes('vevo') || chLow.includes('official')) score += 25;
+  if (artistMatchedInChannel && (chLow.includes('vevo') || chLow.includes('official'))) score += 20;
+  if (chLow.includes('- topic')) score -= 18;
+  if (normArtist && !artistMatchedInChannel && !chLow.includes('vevo')) score -= 25;
 
-  for (const penalty of ['reaction', 'cover', 'karaoke', '8d audio', 'slowed', 'reverb']) {
-    if (tLow.includes(penalty)) score -= 45;
+  for (const penalty of ['reaction', 'cover', 'karaoke', '8d audio', 'slowed', 'reverb', 'sped up', 'nightcore', 'live performance']) {
+    if (tLow.includes(penalty)) score -= 50;
   }
 
   return score;
@@ -943,7 +1046,7 @@ async function searchInnerTubeOfficialVideo(
     if (variant === 'lyric' && !vrTitle.toLowerCase().includes('lyric')) continue;
     const vrChannel = vr.ownerText?.runs?.[0]?.text || 'YouTube';
     const vrThumb = vr.thumbnail?.thumbnails?.slice(-1)?.[0]?.url;
-    const score = scoreOfficialVideoCandidate(vrTitle, vrChannel, i, variant);
+    const score = scoreOfficialVideoCandidate(vrTitle, vrChannel, i, variant, artist, title);
     if (variant === 'lyric' && score <= 0) continue;
     if (score > bestScore) {
       const candidate = buildOfficialVideoResult(vid, vrTitle, vrChannel, vrThumb);
@@ -996,7 +1099,16 @@ export async function searchOfficialMusicVideo(params: {
         title?: string;
         channel?: string;
         thumbnail?: string;
-      }>({ action: 'video_search', query: searchQuery, variant }, 8000);
+      }>(
+        {
+          action: 'video_search',
+          query: searchQuery,
+          variant,
+          artist: effectiveArtist,
+          title: cleanTitle,
+        },
+        8000
+      );
       if (pyRes?.videoId) {
         resolved = buildOfficialVideoResult(
           pyRes.videoId,

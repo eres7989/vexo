@@ -70,6 +70,84 @@ function decodeEntities(str: string): string {
     .replace(/&gt;/g, '>');
 }
 
+const SPAM_COVER_KARAOKE_RE =
+  /\b(?:karaoke|tribute|cover\s+version|covers\s+culture|instrumental|piano\s+version|acoustic\s+cover|lullaby|ringtone|8d\s+audio|sped\s+up|nightcore|slowed(?:\s*(?:\+|&|and)?\s*reverb)?|soundtrack\s+band|originally\s+performed\s+by|in\s+the\s+style\s+of|made\s+famous\s+by|as\s+made\s+famous|backing\s+track|piano\s+tribute|music\s+box|hit\s+crew|ameritz|prosound)\b/i;
+
+const SPAM_ARTIST_RE =
+  /\b(?:karaoke|covers\s+culture|skyemane|ameritz|prosound|hit\s+crew|tribute\s+band|piano\s+dreams|lullaby|atlantic\s+notes)\b/i;
+
+function normalizeMatchText(s: string): string {
+  return String(s || '')
+    .toLowerCase()
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\([^)]*\)|\[[^\]]*\]/g, ' ')
+    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function isSuspiciousCoverOrKaraoke(
+  title: string,
+  artist: string,
+  album = '',
+  requestedQueryOrTitle = ''
+): boolean {
+  const meta = `${title} ${artist} ${album}`;
+  if (SPAM_ARTIST_RE.test(artist)) return true;
+  const m = SPAM_COVER_KARAOKE_RE.exec(meta);
+  if (!m) return false;
+  const reqNorm = requestedQueryOrTitle.toLowerCase();
+  if (reqNorm && reqNorm.includes(m[0].toLowerCase())) return false;
+  return true;
+}
+
+export function doesSaavnTrackMatch(
+  track: { title?: string; artist?: string; album?: string },
+  expectedTitle: string,
+  expectedArtist = ''
+): boolean {
+  const title = String(track?.title || '');
+  const artist = String(track?.artist || '');
+  const album = String(track?.album || '');
+  if (!title) return false;
+  if (isSuspiciousCoverOrKaraoke(title, artist, album, expectedTitle)) return false;
+
+  const normTrackTitle = normalizeMatchText(title);
+  const normExpectedTitle = normalizeMatchText(expectedTitle);
+  if (normExpectedTitle) {
+    const titleWords = normExpectedTitle.split(' ').filter((w) => w.length >= 2);
+    const hasTitleMatch =
+      normTrackTitle === normExpectedTitle ||
+      normTrackTitle.includes(normExpectedTitle) ||
+      normExpectedTitle.includes(normTrackTitle) ||
+      (titleWords.length > 0 &&
+        titleWords.filter((w) => normTrackTitle.includes(w)).length >= Math.ceil(titleWords.length * 0.7));
+    if (!hasTitleMatch) return false;
+  }
+
+  const normExpectedArtist = normalizeMatchText(expectedArtist);
+  if (
+    normExpectedArtist &&
+    !/^(?:unknown artist|various artists|youtube|youtube music)$/.test(normExpectedArtist)
+  ) {
+    const normTrackArtist = normalizeMatchText(artist);
+    const artistTokens = normExpectedArtist
+      .split(/\s+/)
+      .filter((w) => w.length >= 2 && !/^(?:feat|ft|and|the|with|x)$/.test(w));
+    const joinedExpected = normExpectedArtist.replace(/\s+/g, '');
+    const joinedTrack = normTrackArtist.replace(/\s+/g, '');
+    const hasArtistMatch =
+      normTrackArtist.includes(normExpectedArtist) ||
+      normExpectedArtist.includes(normTrackArtist) ||
+      (joinedExpected.length >= 3 && joinedTrack.includes(joinedExpected)) ||
+      artistTokens.some((tok) => normTrackArtist.includes(tok));
+    if (!hasArtistMatch) return false;
+  }
+
+  return true;
+}
+
 export async function searchJioSaavn(query: string, englishOnly = false) {
   const q = query.trim() || 'english pop hits';
   const cacheKey = `${q}::${englishOnly ? 'en' : 'all'}`;
@@ -93,7 +171,11 @@ export async function searchJioSaavn(query: string, englishOnly = false) {
   const filtered = englishOnly
     ? raw.filter((x) => String(x.language || '').toLowerCase() === 'english')
     : raw;
-  const results = mapResults(filtered.length > 0 ? filtered : raw);
+  const mapped = mapResults(filtered.length > 0 ? filtered : raw);
+  const clean = mapped.filter(
+    (item) => !isSuspiciousCoverOrKaraoke(item.title, item.artist, item.album, q)
+  );
+  const results = clean.length > 0 ? clean : mapped;
   setBounded(searchCache, cacheKey, { results, expiresAt: Date.now() + SEARCH_CACHE_TTL }, 250);
   return results;
 }
@@ -196,6 +278,7 @@ export async function findBestSaavnFallbackEnc(
     if (Number(item.duration || 0) > 600) score -= 80;
 
     try {
+      if (!doesSaavnTrackMatch(item, cleanTitle, cleanArtist)) continue;
       const qIdx = item.audioUrl.indexOf('?');
       if (qIdx >= 0) {
         const enc = new URLSearchParams(item.audioUrl.slice(qIdx + 1)).get('enc');

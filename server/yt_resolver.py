@@ -283,12 +283,50 @@ def _normalize_video_variant(variant: str | None) -> str:
     return "lyric" if str(variant or "").strip().lower() == "lyric" else "official"
 
 
-def _score_video_candidate(title: str, channel: str, idx: int, variant: str = "official") -> int:
+def _normalize_token(value: str) -> str:
+    return re.sub(r"[^a-z0-9\s]", " ", str(value or "").lower()).strip()
+
+
+def _score_video_candidate(
+    title: str,
+    channel: str,
+    idx: int,
+    variant: str = "official",
+    artist: str = "",
+    expected_title: str = "",
+) -> int:
     """Rank video search candidates for either official music videos or lyric videos."""
     mode = _normalize_video_variant(variant)
     t_low = title.lower()
     ch_low = channel.lower()
+    norm_ch = " ".join(_normalize_token(channel).split())
+    norm_title = " ".join(_normalize_token(title).split())
+    norm_artist = " ".join(_normalize_token(artist).split())
+    norm_expected_title = " ".join(_normalize_token(expected_title).split())
     score = max(0, 10 - idx)
+
+    if norm_expected_title:
+        title_words = [w for w in norm_expected_title.split() if len(w) >= 2]
+        if norm_expected_title in norm_title:
+            score += 90
+        elif title_words and sum(1 for w in title_words if w in norm_title) >= max(1, (len(title_words) * 7 + 9) // 10):
+            score += 55
+        elif not any(w in norm_title for w in title_words):
+            score -= 130
+
+    artist_compact = norm_artist.replace(" ", "")
+    ch_compact = norm_ch.replace(" ", "")
+    artist_matched = bool(
+        norm_artist
+        and len(norm_artist) >= 2
+        and (
+            artist_compact in ch_compact
+            or any(tok in norm_ch for tok in norm_artist.split() if len(tok) >= 3)
+        )
+    )
+
+    if any(spam in ch_low for spam in ("beatstream", "covers culture", "karaoke", "hypemusic", "lyrics hub", "audio hub", "vibe music")):
+        score -= 70
 
     if mode == "lyric":
         if "official lyric video" in t_low or "official lyrics video" in t_low:
@@ -300,8 +338,10 @@ def _score_video_candidate(title: str, channel: str, idx: int, variant: str = "o
         elif "lyric" in t_low or "lyrics" in t_low:
             score += 22
 
-        if "official" in ch_low:
-            score += 10
+        if artist_matched:
+            score += 35
+        if "vevo" in ch_low or "official" in ch_low:
+            score += 12
 
         for penalty in ("reaction", "karaoke", "8d audio", "slowed", "reverb", "nightcore"):
             if penalty in t_low:
@@ -323,17 +363,27 @@ def _score_video_candidate(title: str, channel: str, idx: int, variant: str = "o
     elif "official" in t_low:
         score += 10
 
+    if artist_matched:
+        score += 55
     if "vevo" in ch_low or "official" in ch_low:
-        score += 15
+        score += 25
+    if artist_matched and ("vevo" in ch_low or "official" in ch_low):
+        score += 20
+    if "- topic" in ch_low:
+        score -= 18
+    if norm_artist and not artist_matched and "vevo" not in ch_low:
+        score -= 25
 
-    for penalty in ("reaction", "cover", "karaoke", "8d audio", "slowed", "reverb"):
+    for penalty in ("reaction", "cover", "karaoke", "8d audio", "slowed", "reverb", "sped up", "nightcore", "live performance"):
         if penalty in t_low:
-            score -= 45
+            score -= 50
 
     return score
 
 
-def _pick_best_video_candidate(candidates: list[dict], variant: str = "official") -> dict | None:
+def _pick_best_video_candidate(
+    candidates: list[dict], variant: str = "official", artist: str = "", expected_title: str = ""
+) -> dict | None:
     mode = _normalize_video_variant(variant)
     default_title = "Lyric Video" if mode == "lyric" else "Official Music Video"
     best = None
@@ -347,7 +397,7 @@ def _pick_best_video_candidate(candidates: list[dict], variant: str = "official"
             continue
         channel = str(cand.get("channel") or "YouTube").strip()
         thumb = str(cand.get("thumbnail") or "").strip() or f"https://i.ytimg.com/vi/{vid}/hqdefault.jpg"
-        score = _score_video_candidate(title, channel, idx, mode)
+        score = _score_video_candidate(title, channel, idx, mode, artist, expected_title)
         if mode == "lyric" and score <= 0:
             continue
         if score > best_score:
@@ -408,9 +458,11 @@ def _collect_ytdlp_video_candidates(query: str, limit: int = 6) -> list[dict]:
     return candidates
 
 
-def handle_video_search(query: str, variant: str = "official"):
+def handle_video_search(query: str, variant: str = "official", artist: str = "", expected_title: str = ""):
     mode = _normalize_video_variant(variant)
     clean = " ".join(str(query or "").split())[:160]
+    clean_artist = " ".join(str(artist or "").split())[:80]
+    clean_title = " ".join(str(expected_title or "").split())[:100]
     if not clean:
         return {"error": f"No {mode} video found"}
 
@@ -424,18 +476,24 @@ def handle_video_search(query: str, variant: str = "official"):
                 continue
             seen_ids.add(vid)
             candidates.append(cand)
-        best = _pick_best_video_candidate(candidates, mode)
+        best = _pick_best_video_candidate(candidates, mode, clean_artist, clean_title)
         if best:
             return best
         return {"error": "No lyric video found"}
 
     q = clean if "official" in clean.lower() else f"{clean} official music video"
 
-    best = _pick_best_video_candidate(_collect_ytm_video_candidates(q, limit=6), mode)
-    if best:
-        return best
+    # Merge both ytm and ytdlp video results so VEVO/artist channels win over topic/reuploaders
+    seen_ids: set[str] = set()
+    candidates: list[dict] = []
+    for cand in _collect_ytm_video_candidates(q, limit=6) + _collect_ytdlp_video_candidates(q, limit=6):
+        vid = str(cand.get("videoId") or "").strip()
+        if not vid or vid in seen_ids:
+            continue
+        seen_ids.add(vid)
+        candidates.append(cand)
 
-    best = _pick_best_video_candidate(_collect_ytdlp_video_candidates(q, limit=6), mode)
+    best = _pick_best_video_candidate(candidates, mode, clean_artist, clean_title)
     if best:
         return best
 
@@ -525,7 +583,14 @@ for raw_line in sys.stdin:
             res = handle_stream(req.get("videoId") or "")
         elif action == "video_search":
             variant = req.get("variant") or "official"
-            res = handle_video_search(req.get("query") or "", variant=variant)
+            artist = req.get("artist") or ""
+            expected_title = req.get("title") or ""
+            res = handle_video_search(
+                req.get("query") or "",
+                variant=variant,
+                artist=artist,
+                expected_title=expected_title,
+            )
         elif action == "video_stream":
             res = handle_video_stream(req.get("videoId") or "")
         else:

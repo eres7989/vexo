@@ -828,69 +828,74 @@ export const useAppStore = create<AppState>((set, get) => {
       });
   };
 
-  // Attach audio element listeners once
+  // Attach unified audio engine listeners once (supports both HTMLAudio and YouTube IFrame audio)
   const el = audioEngine.getElement();
   const initialNormalize = readBoolStorage('sq_normalize_vol', true);
   const initialStartupTab = readEnumStorage('sq_startup_tab', VALID_TABS, 'music');
   audioEngine.setVolume(initialNormalize ? Math.min(0.88, 0.9) : 0.9);
-  el.ontimeupdate = () => {
-    set({ currentTime: el.currentTime, duration: el.duration || get().currentTrack?.duration || 0 });
-  };
-  el.onloadedmetadata = () => {
-    const loadedDur = Number.isFinite(el.duration) && el.duration > 0 ? el.duration : 0;
-    const cur = get().currentTrack;
-    const nextDuration = loadedDur || cur?.duration || 0;
+  audioEngine.setHandlers({
+    onTimeUpdate: (curTime, rawDur) => {
+      set({
+        currentTime: curTime,
+        duration: rawDur > 0 ? rawDur : get().currentTrack?.duration || 0,
+      });
+    },
+    onLoadedMetadata: (rawDur) => {
+      const loadedDur = Number.isFinite(rawDur) && rawDur > 0 ? rawDur : 0;
+      const cur = get().currentTrack;
+      const nextDuration = loadedDur || cur?.duration || 0;
 
-    if (
-      cur &&
-      cur.source !== 'local' &&
-      (!cur.syncedLyrics ||
-        (loadedDur > 0 && (cur.duration <= 0 || Math.abs(loadedDur - cur.duration) >= 4)))
-    ) {
-      const updatedTrack =
-        loadedDur > 0 && loadedDur !== cur.duration ? { ...cur, duration: loadedDur } : cur;
-      set((s) => ({
-        duration: nextDuration,
-        currentTrack: s.currentTrack?.id === cur.id ? updatedTrack : s.currentTrack,
-        queue:
-          loadedDur > 0
-            ? s.queue.map((t) => (t.id === cur.id ? { ...t, duration: loadedDur } : t))
-            : s.queue,
-      }));
-      fetchAndAttachLyrics(updatedTrack, loadedDur);
-    } else {
-      set({ duration: nextDuration });
-    }
-  };
-  el.onended = () => {
-    if (get().repeat) {
-      el.currentTime = 0;
-      void el.play().catch(() => {});
-    } else {
-      consecutiveAutoSkips = 0;
-      void get().nextTrack();
-    }
-  };
-  el.onerror = () => {
-    if (isLoadingNewTrack || !el.src) return;
-    if (Date.now() - lastManualToggleAt < 4000) {
-      set({ isPlaying: false });
-      return;
-    }
-    const cur = get().currentTrack;
-    if (cur && consecutiveAutoSkips < 4) {
-      markTrackFailed(cur.id);
-      consecutiveAutoSkips += 1;
-      set((s) => ({
-        queue: s.queue.length > 1 ? s.queue.filter((t) => t.id !== cur.id) : s.queue,
-      }));
-      void get().nextTrack();
-    } else {
-      set({ isPlaying: false });
-    }
-  };
-  el.onplaying = () => set({ isPlaying: true });
-  el.onpause = () => set({ isPlaying: false });
+      if (
+        cur &&
+        cur.source !== 'local' &&
+        (!cur.syncedLyrics ||
+          (loadedDur > 0 && (cur.duration <= 0 || Math.abs(loadedDur - cur.duration) >= 4)))
+      ) {
+        const updatedTrack =
+          loadedDur > 0 && loadedDur !== cur.duration ? { ...cur, duration: loadedDur } : cur;
+        set((s) => ({
+          duration: nextDuration,
+          currentTrack: s.currentTrack?.id === cur.id ? updatedTrack : s.currentTrack,
+          queue:
+            loadedDur > 0
+              ? s.queue.map((t) => (t.id === cur.id ? { ...t, duration: loadedDur } : t))
+              : s.queue,
+        }));
+        fetchAndAttachLyrics(updatedTrack, loadedDur);
+      } else {
+        set({ duration: nextDuration });
+      }
+    },
+    onEnded: () => {
+      if (get().repeat) {
+        audioEngine.seek(0);
+        void audioEngine.togglePlay(true).catch(() => {});
+      } else {
+        consecutiveAutoSkips = 0;
+        void get().nextTrack();
+      }
+    },
+    onError: () => {
+      if (isLoadingNewTrack || !audioEngine.hasActiveSource()) return;
+      if (Date.now() - lastManualToggleAt < 4000) {
+        set({ isPlaying: false });
+        return;
+      }
+      const cur = get().currentTrack;
+      if (cur && consecutiveAutoSkips < 4) {
+        markTrackFailed(cur.id);
+        consecutiveAutoSkips += 1;
+        set((s) => ({
+          queue: s.queue.length > 1 ? s.queue.filter((t) => t.id !== cur.id) : s.queue,
+        }));
+        void get().nextTrack();
+      } else {
+        set({ isPlaying: false });
+      }
+    },
+    onPlaying: () => set({ isPlaying: true }),
+    onPause: () => set({ isPlaying: false }),
+  });
 
   const playTrackWithSkip = async (
     track: Track,
@@ -1419,17 +1424,16 @@ export const useAppStore = create<AppState>((set, get) => {
       lastManualToggleAt = Date.now();
       isTogglingPlay = true;
       try {
-        const el = audioEngine.getElement();
-        if (!el.src || el.error) {
+        if (!audioEngine.hasActiveSource()) {
           await get().playTrack(currentTrack);
           return;
         }
-        const wantPlaying = el.paused;
+        const wantPlaying = audioEngine.isPaused();
         try {
           await audioEngine.togglePlay(wantPlaying);
-          set({ isPlaying: !el.paused });
+          set({ isPlaying: !audioEngine.isPaused() });
         } catch {
-          set({ isPlaying: !el.paused });
+          set({ isPlaying: !audioEngine.isPaused() });
         }
       } finally {
         isTogglingPlay = false;

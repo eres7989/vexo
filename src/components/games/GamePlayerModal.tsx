@@ -337,9 +337,14 @@ const toSafeHttpUrl = (raw?: string): string => {
 export const GamePlayerModal: React.FC = () => {
   const { activeGame, closeGame } = useAppStore();
   const embedIframeRef = useRef<HTMLIFrameElement | null>(null);
-  const [embedState, setEmbedState] = useState<{ gameId: string; url: string }>({
-    gameId: activeGame?.id || '',
-    url: toSafeHttpsUrl(activeGame?.embedUrl),
+  const [embedState, setEmbedState] = useState<{
+    gameId: string;
+    url: string;
+    externalUrl?: string;
+    blockedByHost?: boolean;
+  }>({
+    gameId: '',
+    url: '',
   });
   const [resolvingEmbed, setResolvingEmbed] = useState(false);
 
@@ -360,27 +365,36 @@ export const GamePlayerModal: React.FC = () => {
     }
 
     const initialUrl = toSafeHttpsUrl(activeGame.embedUrl);
-    setEmbedState({ gameId: activeGame.id, url: initialUrl });
-
-    if (initialUrl) {
-      setResolvingEmbed(false);
-      return;
-    }
-
     let cancelled = false;
     setResolvingEmbed(true);
 
     fetch(`/api/games/resolve?id=${encodeURIComponent(activeGame.id)}`)
       .then((r) => (r.ok ? r.json() : null))
-      .then((data: { embedUrl?: string; url?: string } | null) => {
+      .then((data: { embedUrl?: string; url?: string; externalUrl?: string; blockedByHost?: boolean } | null) => {
         if (cancelled) return;
+        if (data?.blockedByHost) {
+          setEmbedState({
+            gameId: activeGame.id,
+            url: '',
+            externalUrl: toSafeHttpUrl(data.externalUrl || initialUrl),
+            blockedByHost: true,
+          });
+          return;
+        }
         const candidate = data?.embedUrl || data?.url;
-        const nextUrl = typeof candidate === 'string' ? toSafeHttpsUrl(candidate) : '';
-        if (nextUrl) {
-          setEmbedState({ gameId: activeGame.id, url: nextUrl });
+        const nextUrl = typeof candidate === 'string' ? toSafeHttpsUrl(candidate) : initialUrl;
+        setEmbedState({
+          gameId: activeGame.id,
+          url: nextUrl,
+          externalUrl: toSafeHttpUrl(data?.externalUrl || initialUrl),
+        });
+      })
+      .catch(() => {
+        if (cancelled) return;
+        if (initialUrl) {
+          setEmbedState({ gameId: activeGame.id, url: initialUrl });
         }
       })
-      .catch(() => {})
       .finally(() => {
         if (!cancelled) setResolvingEmbed(false);
       });
@@ -394,9 +408,17 @@ export const GamePlayerModal: React.FC = () => {
 
   const isEmbed = activeGame.playMode === 'embed';
   const initialEmbedUrl = isEmbed ? toSafeHttpsUrl(activeGame.embedUrl) : '';
-  const activeEmbedUrl = embedState.gameId === activeGame.id ? embedState.url : initialEmbedUrl;
-  const isResolvingEmbed = resolvingEmbed || (isEmbed && !initialEmbedUrl && embedState.gameId !== activeGame.id);
-  const safeExternalUrl = toSafeHttpUrl(activeGame.externalUrl);
+  const isCurrentResolved = embedState.gameId === activeGame.id;
+  const activeEmbedUrl = isCurrentResolved
+    ? embedState.url
+    : resolvingEmbed
+    ? ''
+    : initialEmbedUrl;
+  const isResolvingEmbed = resolvingEmbed || (isEmbed && !isCurrentResolved);
+  const safeExternalUrl =
+    (isCurrentResolved ? embedState.externalUrl : '') ||
+    toSafeHttpUrl(activeGame.externalUrl) ||
+    initialEmbedUrl;
 
   const safeCore: AllowedEmulatorCore =
     activeGame.core && (ALLOWED_EMULATOR_CORES as readonly string[]).includes(activeGame.core)

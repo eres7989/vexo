@@ -18,10 +18,17 @@ import {
   prefetchYTMusicStream,
   proxyYTAudioStream,
   proxyYTVideoStream,
+  resolveYtAudioTarget,
   searchOfficialMusicVideo,
   searchYTMusic,
 } from './ytmusic.js';
-import { proxySaavnStream, sanitizeAudioDownloadFilename, searchJioSaavn } from './jiosaavn.js';
+import {
+  doesSaavnTrackMatch,
+  isSuspiciousCoverOrKaraoke,
+  proxySaavnStream,
+  sanitizeAudioDownloadFilename,
+  searchJioSaavn,
+} from './jiosaavn.js';
 import { getHiAnimeEpisodes, getHiAnimeServers, getPlayerHosts, searchHiAnime } from './hianime.js';
 import {
   enrichDiscoverTracks,
@@ -160,14 +167,19 @@ async function resolveSpotifyTracks(
         const query = [spTrack.title, primaryArtist].filter(Boolean).join(' ').trim();
         if (!query) return null;
 
-        const saavnHits = await searchJioSaavn(query, false).catch(() => [] as any[]);
-        const saavnMatch = saavnHits.find((t) => isSingleSongTrack(t)) || saavnHits[0];
-        if (saavnMatch) return saavnMatch;
-
         if (signal?.aborted) return null;
         const ytHits = await searchYTMusic(query).catch(() => [] as any[]);
         const ytMatch = ytHits.find((t) => isSingleSongTrack(t));
-        return ytMatch || null;
+        if (ytMatch) return ytMatch;
+
+        if (signal?.aborted) return null;
+        const saavnHits = await searchJioSaavn(query, false).catch(() => [] as any[]);
+        const saavnMatch = saavnHits.find(
+          (t) =>
+            isSingleSongTrack(t) &&
+            doesSaavnTrackMatch(t, spTrack.title || '', primaryArtist)
+        );
+        return saavnMatch || null;
       })
     );
 
@@ -254,7 +266,9 @@ function normalizeDiscoverTrackKey(rawTitle: unknown, rawArtist: unknown): strin
 async function buildDiscoverTracks(q: string): Promise<unknown[]> {
   const host = await getAudiusHost();
 
-  const saavnPromise = searchJioSaavn(q || 'english pop hits 2026', !q).catch(() => [] as unknown[]);
+  const saavnPromise = q
+    ? searchJioSaavn(q, false).catch(() => [] as unknown[])
+    : Promise.resolve([] as unknown[]);
   const ytPromise = (q ? searchYTMusic(q) : getYTMusicTrending()).catch(() => [] as unknown[]);
   const spotifyPromise = !q
     ? resolveSpotifyTopHitsBackfill(12).catch(() => [] as any[])
@@ -290,37 +304,27 @@ async function buildDiscoverTracks(q: string): Promise<unknown[]> {
   const ytTracks = (rawYtTracks as any[]).filter(
     (t) => Number(t?.duration || 0) <= 600 && (Boolean(q) || isTrendingTrackAllowed(t)),
   );
-  const saavnTracks = !q
-    ? (rawSaavnTracks as any[]).filter(isTrendingTrackAllowed)
-    : (rawSaavnTracks as unknown[]);
+  const rawSaavnFiltered = (rawSaavnTracks as any[]).filter((t) =>
+    Boolean(q) || isTrendingTrackAllowed(t)
+  );
+  const cleanSaavnTracks = rawSaavnFiltered.filter(
+    (t) => !isSuspiciousCoverOrKaraoke(String(t?.title || ''), String(t?.artist || ''), String(t?.album || ''), q)
+  );
+  // Keep YouTube Music strictly primary; only append verified non-spam JioSaavn tracks when YT needs backfill
+  const saavnTracks = ytTracks.length > 0 ? cleanSaavnTracks.slice(0, 6) : cleanSaavnTracks;
   const spotifyBackfill = !q ? (rawSpotifyBackfill as any[]).filter(isTrendingTrackAllowed) : [];
   const audius = !q
     ? (rawAudiusTracks as any[]).filter(isTrendingTrackAllowed)
     : (rawAudiusTracks as unknown[]);
 
-  const preferSaavnFirst = isYtStreamDegraded();
   const combined = q
-    ? preferSaavnFirst
-      ? [...saavnTracks, ...ytTracks, ...audius]
-      : [...ytTracks, ...saavnTracks, ...audius]
-    : preferSaavnFirst
-      ? [
-          ...spotifyBackfill.slice(0, 6),
-          ...saavnTracks.slice(0, 6),
-          ...spotifyBackfill.slice(6),
-          ...saavnTracks.slice(6),
-          ...ytTracks,
-          ...audius,
-        ]
-      : [
-          ...spotifyBackfill.slice(0, 4),
-          ...ytTracks.slice(0, 4),
-          ...saavnTracks.slice(0, 4),
-          ...spotifyBackfill.slice(4),
-          ...ytTracks.slice(4),
-          ...saavnTracks.slice(4),
-          ...audius,
-        ];
+    ? [...ytTracks, ...saavnTracks, ...audius]
+    : [
+        ...spotifyBackfill.slice(0, 8),
+        ...ytTracks,
+        ...spotifyBackfill.slice(8),
+        ...audius,
+      ];
 
   const seen = new Set<string>();
   const deduped = combined.filter((t: any) => {
@@ -577,6 +581,16 @@ app.get('/api/music/saavn-stream', async (req, res) => {
 app.get('/api/music/yt-stream', async (req, res) => {
   const videoId = String(req.query.id || '').replace(/^yt-/, '').trim();
   await proxyYTAudioStream(req, res, videoId);
+});
+
+app.get('/api/music/yt-resolve', async (req, res) => {
+  const videoId = String(req.query.id || '').replace(/^yt-/, '').trim();
+  const result = await resolveYtAudioTarget(videoId);
+  if (!result) {
+    res.status(400).json({ error: 'Invalid YouTube video ID' });
+    return;
+  }
+  res.json(result);
 });
 
 app.get('/api/music/yt-video-stream', async (req, res) => {
@@ -1775,6 +1789,26 @@ app.get('/api/anime/clean-player', async (req, res) => {
           var AD_RE = /(?:9vxoa9r|aclib|adcash|monetag|tagivi|prmtracking|popads|hilltopads|alwingulla|propu\\.sh|onclickalgo|adsterra|popunder|doubleclick|googlesyndication|juicyads)/i;
           var MEDIA_EXT_RE = /\\.(?:mp4|m3u8|webm|mkv|mpd|ts|vtt|srt|ass|mp3|aac|ogg)(?:$|[?#])/i;
 
+          // Safe in-memory storage shim so sandboxed iframes without allow-same-origin never crash players
+          try {
+            var _testLs = window.localStorage;
+            void _testLs;
+          } catch (_lsErr) {
+            var _makeMemStorage = function() {
+              var store = Object.create(null);
+              return {
+                getItem: function(k) { return Object.prototype.hasOwnProperty.call(store, String(k)) ? store[String(k)] : null; },
+                setItem: function(k, v) { store[String(k)] = String(v); },
+                removeItem: function(k) { delete store[String(k)]; },
+                clear: function() { store = Object.create(null); },
+                key: function(i) { return Object.keys(store)[i] || null; },
+                get length() { return Object.keys(store).length; }
+              };
+            };
+            try { Object.defineProperty(window, 'localStorage', { value: _makeMemStorage(), configurable: true }); } catch (e) {}
+            try { Object.defineProperty(window, 'sessionStorage', { value: _makeMemStorage(), configurable: true }); } catch (e) {}
+          }
+
           // Stub window.open to disable ad popups and new tabs
           var blockedOpen = function() { return null; };
           try {
@@ -1964,7 +1998,295 @@ app.get('/api/anime/clean-player', async (req, res) => {
   }
 });
 
-// Proxy upstream player /stream/getSources JSON with proper Referer/Origin and absolute stream/track URLs
+const HLS_PROXY_SECRET = crypto.randomBytes(32);
+
+function signHlsProxyUrl(rawUrl: string, refererOrigin: string, absoluteOrigin = ''): string {
+  const sig = crypto
+    .createHmac('sha256', HLS_PROXY_SECRET)
+    .update(`${rawUrl}|${refererOrigin}`)
+    .digest('base64url');
+  const absFlag = absoluteOrigin ? '&abs=1' : '';
+  return `${absoluteOrigin}/api/anime/hls-proxy?url=${encodeURIComponent(rawUrl)}&ref=${encodeURIComponent(refererOrigin)}&sig=${encodeURIComponent(sig)}${absFlag}`;
+}
+
+function verifyHlsProxySig(rawUrl: string, refererOrigin: string, sig: string): boolean {
+  if (!sig || !rawUrl || !refererOrigin) return false;
+  const expected = crypto
+    .createHmac('sha256', HLS_PROXY_SECRET)
+    .update(`${rawUrl}|${refererOrigin}`)
+    .digest('base64url');
+  const a = Buffer.from(expected);
+  const b = Buffer.from(sig);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
+// Resolve direct HLS manifest + subtitle tracks on server (same IP as upstream token)
+app.get('/api/anime/direct-sources', async (req, res) => {
+  const iframeUrl = String(req.query.url || '').trim();
+  if (!iframeUrl.startsWith('http://') && !iframeUrl.startsWith('https://')) {
+    res.status(400).json({ error: 'Invalid iframe URL' });
+    return;
+  }
+
+  try {
+    const allowedHosts = await getCleanPlayerAllowedHosts();
+    const { response: pageRes, finalUrl: pageFinalUrl } = await fetchWithSafeRedirectsDetailed(
+      iframeUrl,
+      {
+        headers: {
+          'User-Agent':
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36',
+          Referer: 'https://zanix.tr/',
+        },
+        signal: AbortSignal.timeout(7500),
+      },
+      3,
+      (parsed) => {
+        if (!isAllowedCleanPlayerHost(parsed.hostname, allowedHosts)) {
+          throw new SsrfBlockedError('Disallowed clean-player host');
+        }
+      }
+    );
+
+    if (!pageRes.ok) {
+      await pageRes.body?.cancel().catch(() => {});
+      res.status(502).json({ error: 'Upstream player unavailable' });
+      return;
+    }
+
+    const html = await pageRes.text();
+    const match = /(['"])((?:https?:\/\/[^'"]+)?\/stream\/getSources\?[^'"]+)\1/.exec(html);
+    if (!match?.[2]) {
+      res.status(404).json({ error: 'No direct stream token found' });
+      return;
+    }
+
+    const sourcesUrl = match[2].startsWith('http')
+      ? match[2]
+      : new URL(match[2], pageFinalUrl.origin).toString();
+
+    const { response: srcRes, finalUrl: srcFinalUrl } = await fetchWithSafeRedirectsDetailed(
+      sourcesUrl,
+      {
+        headers: {
+          'User-Agent':
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36',
+          Referer: pageFinalUrl.toString(),
+          Origin: pageFinalUrl.origin,
+        },
+        signal: AbortSignal.timeout(7500),
+      },
+      3,
+      (parsed) => {
+        if (!isAllowedCleanPlayerHost(parsed.hostname, allowedHosts)) {
+          throw new SsrfBlockedError('Disallowed sources host');
+        }
+      }
+    );
+
+    if (!srcRes.ok) {
+      await srcRes.body?.cancel().catch(() => {});
+      res.status(502).json({ error: 'Upstream sources unavailable' });
+      return;
+    }
+
+    const data = (await srcRes.json()) as {
+      sources?: Array<{ file?: string; type?: string }>;
+      tracks?: Array<{ file?: string; label?: string; kind?: string; default?: boolean }>;
+    };
+
+    const refOrigin = srcFinalUrl.origin;
+    const rawSources = Array.isArray(data.sources) ? data.sources : [];
+    const primaryRaw = rawSources.find((s) => typeof s?.file === 'string' && s.file.trim());
+    if (!primaryRaw?.file) {
+      res.status(404).json({ error: 'No playable video source returned' });
+      return;
+    }
+
+    const absPrimary = new URL(primaryRaw.file, srcFinalUrl.toString()).toString();
+    const streamUrl = signHlsProxyUrl(absPrimary, refOrigin);
+    const tracks = (Array.isArray(data.tracks) ? data.tracks : [])
+      .filter(
+        (t) =>
+          typeof t?.file === 'string' &&
+          t.file.trim() &&
+          t.kind !== 'thumbnails'
+      )
+      .map((t) => {
+        const absTrack = new URL(t.file!, srcFinalUrl.toString()).toString();
+        return {
+          file: signHlsProxyUrl(absTrack, refOrigin),
+          label: String(t.label || 'Subtitles'),
+          kind: String(t.kind || 'captions'),
+          default: Boolean(t.default),
+        };
+      });
+
+    res.json({ streamUrl, tracks });
+  } catch (err) {
+    if (err instanceof InvalidUrlError) {
+      res.status(400).json({ error: 'Invalid player URL' });
+      return;
+    }
+    if (err instanceof SsrfBlockedError) {
+      res.status(403).json({ error: 'Disallowed player host' });
+      return;
+    }
+    res.status(502).json({ error: 'Failed to resolve direct anime stream' });
+  }
+});
+
+// HMAC-verified HLS manifest, segment, and VTT proxy (keeps upstream IP-locked tokens on the same server IP)
+app.get('/api/anime/hls-proxy', async (req, res) => {
+  const targetUrl = String(req.query.url || '').trim();
+  const refOrigin = String(req.query.ref || '').trim();
+  const sig = String(req.query.sig || '').trim();
+  const rawHost = String(req.get('host') || '');
+  const absPrefix =
+    req.query.abs === '1' && /^[a-z0-9.-]+(?::\d+)?$/i.test(rawHost)
+      ? `${req.protocol}://${rawHost}`
+      : '';
+
+  if (!verifyHlsProxySig(targetUrl, refOrigin, sig)) {
+    res.status(403).send('Invalid or expired HLS proxy signature');
+    return;
+  }
+
+  try {
+    const safeTarget = await assertSafePublicUrl(targetUrl);
+    const headers: Record<string, string> = {
+      'User-Agent':
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36',
+      Referer: `${refOrigin}/`,
+      Origin: refOrigin,
+    };
+    if (req.headers.range) headers.Range = String(req.headers.range);
+
+    const { response: upstream, finalUrl } = await fetchWithSafeRedirectsDetailed(
+      safeTarget.toString(),
+      { headers, signal: AbortSignal.timeout(15000) },
+      3
+    );
+
+    if (!upstream.ok && upstream.status !== 206) {
+      await upstream.body?.cancel().catch(() => {});
+      res.status(upstream.status >= 500 ? 502 : upstream.status).end();
+      return;
+    }
+
+    const contentType = (upstream.headers.get('content-type') || '').toLowerCase();
+    const looksLikeManifest =
+      contentType.includes('mpegurl') ||
+      finalUrl.pathname.endsWith('.m3u8');
+
+    const isVttOrSrt =
+      contentType.includes('text/vtt') ||
+      finalUrl.pathname.endsWith('.vtt') ||
+      finalUrl.pathname.endsWith('.srt');
+
+    if (isVttOrSrt) {
+      const text = await upstream.text();
+      res.setHeader('Content-Type', 'text/vtt; charset=utf-8');
+      res.setHeader('Access-Control-Allow-Origin', '*');
+      res.setHeader('Cache-Control', 'public, max-age=300');
+      res.send(text);
+      return;
+    }
+
+    // Read small manifests or peek first chunk when content-type is generic/octet-stream
+    if (looksLikeManifest || contentType === '' || contentType.includes('text/plain') || contentType.includes('application/octet-stream')) {
+      const lenHeader = Number(upstream.headers.get('content-length') || 0);
+      if (looksLikeManifest || (lenHeader > 0 && lenHeader < 512 * 1024)) {
+        const buf = Buffer.from(await upstream.arrayBuffer());
+        const head = buf.subarray(0, Math.min(buf.length, 64)).toString('utf8').trimStart();
+        if (head.startsWith('#EXTM3U')) {
+          const manifestText = buf.toString('utf8');
+          const rewritten = manifestText
+            .split(/\r?\n/)
+            .map((line) => {
+              const trimmed = line.trim();
+              if (!trimmed) return line;
+              if (trimmed.startsWith('#')) {
+                return line.replace(/URI="([^"]+)"/gi, (_m, uri: string) => {
+                  try {
+                    const abs = new URL(uri, finalUrl.toString()).toString();
+                    return `URI="${signHlsProxyUrl(abs, refOrigin, absPrefix)}"`;
+                  } catch {
+                    return `URI="${uri}"`;
+                  }
+                });
+              }
+              try {
+                const abs = new URL(trimmed, finalUrl.toString()).toString();
+                return signHlsProxyUrl(abs, refOrigin, absPrefix);
+              } catch {
+                return line;
+              }
+            })
+            .join('\n');
+
+          res.setHeader('Content-Type', 'application/vnd.apple.mpegurl');
+          res.setHeader('Access-Control-Allow-Origin', '*');
+          res.setHeader('Cache-Control', 'no-store');
+          res.send(rewritten);
+          return;
+        }
+        res.status(upstream.status);
+        res.setHeader('Content-Type', contentType || 'video/mp2t');
+        res.setHeader('Access-Control-Allow-Origin', '*');
+        res.setHeader('Content-Length', String(buf.length));
+        res.send(buf);
+        return;
+      }
+    }
+
+    res.status(upstream.status);
+    res.setHeader('Content-Type', upstream.headers.get('content-type') || 'video/mp2t');
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    const contentLength = upstream.headers.get('content-length');
+    if (contentLength) res.setHeader('Content-Length', contentLength);
+    const contentRange = upstream.headers.get('content-range');
+    if (contentRange) res.setHeader('Content-Range', contentRange);
+
+    if (!upstream.body) {
+      res.end();
+      return;
+    }
+
+    const reader = upstream.body.getReader();
+    let clientClosed = false;
+    req.on('close', () => {
+      clientClosed = true;
+      void reader.cancel().catch(() => {});
+    });
+    while (!clientClosed && !res.destroyed) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!res.write(Buffer.from(value))) {
+        await new Promise<void>((resolve) => {
+          const onDone = () => {
+            res.off('drain', onDone);
+            res.off('close', onDone);
+            resolve();
+          };
+          res.once('drain', onDone);
+          res.once('close', onDone);
+        });
+      }
+    }
+    if (!res.writableEnded && !res.destroyed) res.end();
+  } catch (err) {
+    if (!res.headersSent) {
+      if (err instanceof InvalidUrlError) res.status(400).send('Invalid URL');
+      else if (err instanceof SsrfBlockedError) res.status(403).send('Blocked host');
+      else res.status(502).send('HLS proxy failed');
+    } else if (!res.destroyed) {
+      res.destroy();
+    }
+  }
+});
+
+// Proxy upstream player /stream/getSources JSON with proper Referer/Origin and proxied stream/track URLs
 app.get('/api/anime/proxy-sources', async (req, res) => {
   const targetUrl = String(req.query.url || '').trim();
 
@@ -2014,7 +2336,12 @@ app.get('/api/anime/proxy-sources', async (req, res) => {
       [key: string]: unknown;
     };
 
-    const resolveRelativeFiles = (items: unknown) => {
+    const rawHost = String(req.get('host') || '');
+    const proxyOrigin = /^[a-z0-9.-]+(?::\d+)?$/i.test(rawHost)
+      ? `${req.protocol}://${rawHost}`
+      : 'http://127.0.0.1:3001';
+
+    const resolveRelativeFiles = (items: unknown, signProxy = false) => {
       if (!Array.isArray(items)) return;
       for (const item of items) {
         if (
@@ -2023,16 +2350,19 @@ app.get('/api/anime/proxy-sources', async (req, res) => {
           'file' in item &&
           typeof (item as { file?: unknown }).file === 'string'
         ) {
-          const file = (item as { file: string }).file;
-          if (file.startsWith('/') && !file.startsWith('//')) {
-            (item as { file: string }).file = `${finalUrl.origin}${file}`;
-          }
+          const file = (item as { file: string }).file.trim();
+          const abs = file.startsWith('http')
+            ? file
+            : new URL(file, finalUrl.toString()).toString();
+          (item as { file: string }).file = signProxy
+            ? signHlsProxyUrl(abs, finalUrl.origin, proxyOrigin)
+            : abs;
         }
       }
     };
 
-    resolveRelativeFiles(data?.sources);
-    resolveRelativeFiles(data?.tracks);
+    resolveRelativeFiles(data?.sources, true);
+    resolveRelativeFiles(data?.tracks, true);
 
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -2141,13 +2471,78 @@ app.get('/api/games/catalog', async (req, res) => {
   }
 });
 
+const GAME_FRAME_CACHE_TTL_MS = 30 * 60 * 1000;
+const gameFrameableCache = new Map<string, { frameable: boolean; expiresAt: number }>();
+
+function isBlockedFrameHeaders(headers: Headers): boolean {
+  const xfo = (headers.get('x-frame-options') || '').trim().toUpperCase();
+  if (xfo && (xfo.includes('DENY') || xfo.includes('SAMEORIGIN') || xfo.includes('ALLOW-FROM'))) {
+    return true;
+  }
+  const csp = headers.get('content-security-policy') || '';
+  const faMatch = /frame-ancestors\s+([^;]+)/i.exec(csp);
+  if (faMatch) {
+    const val = faMatch[1].trim().toLowerCase();
+    // Blocked unless explicitly wildcarded (* or https:)
+    if (!/(?:^|\s)(?:\*|https:)(?:\s|$)/.test(val)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+async function checkGameUrlFrameable(embedUrl: string): Promise<boolean> {
+  const cached = gameFrameableCache.get(embedUrl);
+  if (cached && cached.expiresAt > Date.now()) {
+    gameFrameableCache.delete(embedUrl);
+    gameFrameableCache.set(embedUrl, cached);
+    return cached.frameable;
+  }
+
+  let frameable = true;
+  try {
+    const safeUrl = await assertSafePublicUrl(embedUrl);
+    const probeHeaders = {
+      'User-Agent':
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36',
+    };
+    let resp = await fetchWithSafeRedirects(
+      safeUrl.toString(),
+      { method: 'HEAD', headers: probeHeaders, signal: AbortSignal.timeout(4500) },
+      3
+    );
+    if (resp.status === 405 || resp.status === 501) {
+      await resp.body?.cancel().catch(() => {});
+      resp = await fetchWithSafeRedirects(
+        safeUrl.toString(),
+        { method: 'GET', headers: probeHeaders, signal: AbortSignal.timeout(4500) },
+        3
+      );
+    }
+    frameable = !isBlockedFrameHeaders(resp.headers);
+    await resp.body?.cancel().catch(() => {});
+  } catch {
+    frameable = true;
+  }
+
+  if (gameFrameableCache.size >= 300) {
+    const oldest = gameFrameableCache.keys().next().value;
+    if (oldest !== undefined) gameFrameableCache.delete(oldest);
+  }
+  gameFrameableCache.set(embedUrl, {
+    frameable,
+    expiresAt: Date.now() + GAME_FRAME_CACHE_TTL_MS,
+  });
+  return frameable;
+}
+
 app.get('/api/games/resolve', async (req, res) => {
   const id = String(req.query.id || '').trim();
   if (!id) {
     return res.status(400).json({ error: 'Missing id' });
   }
   try {
-    let resolved: { embedUrl: string } | null = null;
+    let resolved: { embedUrl: string; externalUrl?: string } | null = null;
     if (/^fp-/i.test(id)) {
       resolved = await resolveFoundPlayEmbed(id);
     } else if (/^quenq-/i.test(id)) {
@@ -2156,7 +2551,7 @@ app.get('/api/games/resolve', async (req, res) => {
       const catalog = await getCombinedGamesCatalog();
       const match = catalog.find((item) => item.id.toLowerCase() === id.toLowerCase());
       if (match?.embedUrl) {
-        resolved = { embedUrl: match.embedUrl };
+        resolved = { embedUrl: match.embedUrl, externalUrl: match.externalUrl };
       }
     } else {
       resolved = await resolveQuenqEmbed(id);
@@ -2165,6 +2560,16 @@ app.get('/api/games/resolve', async (req, res) => {
     if (!resolved) {
       return res.status(404).json({ error: 'Game embed not found', embedUrl: null });
     }
+
+    const frameable = await checkGameUrlFrameable(resolved.embedUrl);
+    if (!frameable) {
+      return res.json({
+        embedUrl: null,
+        externalUrl: resolved.externalUrl || resolved.embedUrl,
+        blockedByHost: true,
+      });
+    }
+
     res.json({ embedUrl: resolved.embedUrl });
   } catch {
     res.status(502).json({ error: 'Failed to resolve game embed', embedUrl: null });

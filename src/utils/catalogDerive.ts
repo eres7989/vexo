@@ -27,13 +27,22 @@ function slugWithHash(value: string): string {
   return ascii ? `${ascii}-${hex}` : hex;
 }
 
+const SPAM_META_RE =
+  /\b(?:karaoke|tribute|cover\s+version|covers\s+culture|instrumental|piano\s+version|acoustic\s+cover|lullaby|ringtone|8d\s+audio|sped\s+up|nightcore|slowed(?:\s*(?:\+|&|and)?\s*reverb)?|soundtrack\s+band|originally\s+performed\s+by|backing\s+track|piano\s+tribute|music\s+box|hit\s+crew|ameritz|prosound|karaoke\s+all\s+keys|atlantic\s+notes)\b/i;
+
+function isSpamTrack(track: Track): boolean {
+  const meta = `${track.title || ''} ${track.artist || ''} ${track.album || ''}`;
+  return SPAM_META_RE.test(meta);
+}
+
 /**
  * Derive dynamic Album and Artist lists from the currently loaded live tracks.
- * Filters out seed placeholders when live tracks are present so Home and Music tabs
- * always reflect current trending music instead of hardcoded artists/albums.
+ * Filters out seed placeholders and cover/karaoke spam so Home and Music tabs
+ * always reflect genuine trending music instead of karaoke placeholders.
  */
 export function deriveAlbumsAndArtists(tracks: Track[]): { albums: Album[]; artists: Artist[] } {
-  const liveTracks = tracks.filter((t) => !t.id.startsWith('seed-'));
+  const cleanLiveTracks = tracks.filter((t) => !t.id.startsWith('seed-') && !isSpamTrack(t));
+  const liveTracks = cleanLiveTracks.length > 0 ? cleanLiveTracks : tracks.filter((t) => !t.id.startsWith('seed-'));
   const pool = liveTracks.length > 0 ? liveTracks : tracks;
 
   const albumMap = new Map<string, Album>();

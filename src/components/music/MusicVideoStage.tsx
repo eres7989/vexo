@@ -1,5 +1,6 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { audioEngine } from '../../audio/audioEngine';
+import { loadYouTubeIframeAPI, type YTPlayerInstance } from '../../lib/youtubeApi';
 import type { Track } from '../../types/media';
 
 export type StageVisualMode = 'video' | 'art' | 'lyrics';
@@ -37,7 +38,12 @@ export const MusicVideoStage: React.FC<MusicVideoStageProps> = ({
   blendRightEdge = false,
 }) => {
   const videoRef = useRef<HTMLVideoElement | null>(null);
-  const iframeRef = useRef<HTMLIFrameElement | null>(null);
+  const ytHostRef = useRef<HTMLDivElement | null>(null);
+  const ytPlayerRef = useRef<YTPlayerInstance | null>(null);
+  const ytReadyRef = useRef(false);
+  const isPlayingRef = useRef(isPlaying);
+  isPlayingRef.current = isPlaying;
+
   const seqRef = useRef(0);
   const currentTimeRef = useRef(currentTime);
   currentTimeRef.current = currentTime;
@@ -60,7 +66,7 @@ export const MusicVideoStage: React.FC<MusicVideoStageProps> = ({
     setVideoFallbackMode('stream');
     setVideoFrameReady(false);
     isSeekingRef.current = false;
-    lastEmbedSyncRef.current = currentTimeRef.current;
+    lastEmbedSyncRef.current = audioEngine.getCurrentTime() || currentTimeRef.current;
 
     if (!isVideoMode) {
       setIsLoadingVideo(false);
@@ -112,86 +118,165 @@ export const MusicVideoStage: React.FC<MusicVideoStageProps> = ({
     visualMode === 'lyrics'
       ? resolvedVideo?.streamUrl || ''
       : directStreamUrl || resolvedVideo?.streamUrl || '';
+  const activeVideoId = resolvedVideo?.videoId || '';
   const activeEmbedUrl = resolvedVideo?.embedUrl || '';
   const effectiveVideoMode: 'stream' | 'embed' =
-    !activeStreamUrl && activeEmbedUrl ? 'embed' : videoFallbackMode;
-  const embedUrlWithOrigin =
-    activeEmbedUrl.startsWith('https://www.youtube.com/embed/') &&
-    !activeEmbedUrl.includes('origin=') &&
-    typeof window !== 'undefined' &&
-    window.location?.origin
-      ? `${activeEmbedUrl}${activeEmbedUrl.includes('?') ? '&' : '?'}origin=${encodeURIComponent(window.location.origin)}`
-      : activeEmbedUrl;
+    !activeStreamUrl && (activeVideoId || activeEmbedUrl) ? 'embed' : videoFallbackMode;
 
-  const syncEmbedPlayback = useCallback((playing: boolean) => {
-    const win = iframeRef.current?.contentWindow;
-    if (!win) return;
-    try {
-      win.postMessage(
-        JSON.stringify({
-          event: 'command',
-          func: playing ? 'playVideo' : 'pauseVideo',
-          args: [],
-        }),
-        'https://www.youtube.com'
-      );
-    } catch {
-      // ignore cross-origin command failures before frame readiness
-    }
-  }, []);
-
-  const syncEmbedSeek = useCallback((targetSec: number) => {
-    if (!Number.isFinite(targetSec)) return;
-    const win = iframeRef.current?.contentWindow;
-    if (!win) return;
-    try {
-      win.postMessage(
-        JSON.stringify({
-          event: 'command',
-          func: 'seekTo',
-          args: [Math.max(0, Math.floor(targetSec)), true],
-        }),
-        'https://www.youtube.com'
-      );
-    } catch {
-      // ignore cross-origin command failures before frame readiness
-    }
-  }, []);
-
-  // Sync play/pause on YouTube iframe fallback via enablejsapi command postMessage
+  // Mount real YouTube IFrame API player when in embed mode (deterministic ready, mute, play/pause, seek sync)
   useEffect(() => {
-    if (!isVideoMode || effectiveVideoMode !== 'embed' || !activeEmbedUrl) return;
-    syncEmbedPlayback(isPlaying);
-  }, [isPlaying, isVideoMode, effectiveVideoMode, activeEmbedUrl, syncEmbedPlayback]);
+    if (!isVideoMode || effectiveVideoMode !== 'embed' || !activeVideoId) {
+      return;
+    }
 
-  // Sync YouTube embed fallback on audio seeked events or large (> 1.8s) time jumps
-  useEffect(() => {
-    if (!isVideoMode || effectiveVideoMode !== 'embed' || !activeEmbedUrl) return;
-    const el = audioEngine.getElement();
+    let cancelled = false;
+    ytReadyRef.current = false;
+    setVideoFrameReady(false);
 
-    const handleAudioSeeked = () => {
-      const target = Math.max(0, Number.isFinite(el.currentTime) ? el.currentTime : currentTimeRef.current);
-      syncEmbedSeek(target);
-      lastEmbedSyncRef.current = target;
-    };
+    const hostEl = ytHostRef.current;
+    if (!hostEl) return;
 
-    el.addEventListener('seeked', handleAudioSeeked);
+    const mountNode = document.createElement('div');
+    mountNode.style.cssText = 'width:100%;height:100%;';
+    hostEl.innerHTML = '';
+    hostEl.appendChild(mountNode);
+
+    void loadYouTubeIframeAPI()
+      .then((YT) => {
+        if (cancelled) return;
+        const startSec = Math.max(
+          0,
+          Math.floor(audioEngine.getCurrentTime() || currentTimeRef.current || 0)
+        );
+        const player = new YT.Player(mountNode, {
+          width: '100%',
+          height: '100%',
+          videoId: activeVideoId,
+          playerVars: {
+            autoplay: isPlayingRef.current ? 1 : 0,
+            mute: 1,
+            controls: 0,
+            rel: 0,
+            modestbranding: 1,
+            playsinline: 1,
+            enablejsapi: 1,
+            start: startSec,
+            origin: window.location.origin,
+          },
+          events: {
+            onReady: (evt) => {
+              if (cancelled) {
+                try {
+                  evt.target.destroy();
+                } catch {
+                  // ignore
+                }
+                return;
+              }
+              ytReadyRef.current = true;
+              try {
+                evt.target.mute();
+                const liveTarget = Math.max(
+                  0,
+                  audioEngine.getCurrentTime() || currentTimeRef.current || 0
+                );
+                if (liveTarget > 1.5) {
+                  evt.target.seekTo(liveTarget, true);
+                }
+                lastEmbedSyncRef.current = liveTarget;
+                if (isPlayingRef.current) {
+                  evt.target.playVideo();
+                } else {
+                  evt.target.pauseVideo();
+                }
+              } catch {
+                // ignore
+              }
+            },
+            onStateChange: (evt) => {
+              if (cancelled) return;
+              if (evt.data === YT.PlayerState.PLAYING) {
+                setVideoFrameReady(true);
+              }
+            },
+            onError: () => {
+              if (cancelled) return;
+              ytReadyRef.current = false;
+              setVideoFrameReady(false);
+              setResolvedVideo(null);
+            },
+          },
+        });
+        ytPlayerRef.current = player;
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setVideoFrameReady(false);
+          setResolvedVideo(null);
+        }
+      });
+
     return () => {
-      el.removeEventListener('seeked', handleAudioSeeked);
+      cancelled = true;
+      ytReadyRef.current = false;
+      const p = ytPlayerRef.current;
+      ytPlayerRef.current = null;
+      if (p) {
+        try {
+          p.destroy();
+        } catch {
+          // ignore
+        }
+      }
+      hostEl.innerHTML = '';
     };
-  }, [isVideoMode, effectiveVideoMode, activeEmbedUrl, syncEmbedSeek]);
+  }, [isVideoMode, effectiveVideoMode, activeVideoId, visualMode]);
 
+  // Sync play/pause on mounted YouTube Player
   useEffect(() => {
-    if (!isVideoMode || effectiveVideoMode !== 'embed' || !activeEmbedUrl) return;
-    const el = audioEngine.getElement();
-    const target = Math.max(0, Number.isFinite(el.currentTime) ? el.currentTime : currentTime);
-    if (Math.abs(target - lastEmbedSyncRef.current) > 1.8) {
-      syncEmbedSeek(target);
+    const player = ytPlayerRef.current;
+    if (!isVideoMode || effectiveVideoMode !== 'embed' || !ytReadyRef.current || !player) {
+      return;
+    }
+    try {
+      player.mute();
+      if (isPlaying) {
+        player.playVideo();
+      } else {
+        player.pauseVideo();
+      }
+    } catch {
+      // ignore if player busy
+    }
+  }, [isPlaying, isVideoMode, effectiveVideoMode]);
+
+  // Keep YouTube embed synced tightly with audio seek / drift (> 1.8s)
+  useEffect(() => {
+    const player = ytPlayerRef.current;
+    if (!isVideoMode || effectiveVideoMode !== 'embed' || !ytReadyRef.current || !player) {
+      return;
+    }
+    const target = Math.max(0, audioEngine.getCurrentTime() || currentTime);
+    try {
+      const vidTime = player.getCurrentTime();
+      if (Number.isFinite(vidTime) && Math.abs(target - vidTime) > 1.8) {
+        player.seekTo(target, true);
+      } else if (Math.abs(target - lastEmbedSyncRef.current) > 1.8) {
+        player.seekTo(target, true);
+      }
+    } catch {
+      if (Math.abs(target - lastEmbedSyncRef.current) > 1.8) {
+        try {
+          player.seekTo(target, true);
+        } catch {
+          // ignore
+        }
+      }
     }
     lastEmbedSyncRef.current = target;
-  }, [currentTime, isVideoMode, effectiveVideoMode, activeEmbedUrl, syncEmbedSeek]);
+  }, [currentTime, isVideoMode, effectiveVideoMode]);
 
-  // Sync play/pause state with audio playback
+  // Sync play/pause state with direct HTML5 video stream
   useEffect(() => {
     const video = videoRef.current;
     if (!isVideoMode || effectiveVideoMode !== 'stream' || !activeStreamUrl || !video) {
@@ -206,7 +291,7 @@ export const MusicVideoStage: React.FC<MusicVideoStageProps> = ({
     }
   }, [isPlaying, visualMode, effectiveVideoMode, activeStreamUrl]);
 
-  // Smooth 120ms phase-lock loop against live audioEngine time (eliminates keyframe seek jitter & drift)
+  // Smooth 120ms phase-lock loop against live audioEngine time (works for both HTMLAudio & YT Audio)
   useEffect(() => {
     isSeekingRef.current = false;
     const video = videoRef.current;
@@ -218,8 +303,7 @@ export const MusicVideoStage: React.FC<MusicVideoStageProps> = ({
       if (video.readyState < 1) return;
       if (isSeekingRef.current || video.seeking) return;
 
-      const el = audioEngine.getElement();
-      const liveAudioTime = Number.isFinite(el.currentTime) ? el.currentTime : currentTimeRef.current;
+      const liveAudioTime = audioEngine.getCurrentTime() || currentTimeRef.current;
       const targetSec =
         Number.isFinite(video.duration) && video.duration > 0
           ? Math.min(Math.max(0, liveAudioTime), Math.max(0, video.duration - 0.15))
@@ -266,8 +350,7 @@ export const MusicVideoStage: React.FC<MusicVideoStageProps> = ({
     isSeekingRef.current = false;
     video.playbackRate = 1.0;
 
-    const el = audioEngine.getElement();
-    const liveAudioTime = Number.isFinite(el.currentTime) ? el.currentTime : currentTimeRef.current;
+    const liveAudioTime = audioEngine.getCurrentTime() || currentTimeRef.current;
     const targetSec =
       Number.isFinite(video.duration) && video.duration > 0
         ? Math.min(Math.max(0, liveAudioTime), Math.max(0, video.duration - 0.15))
@@ -292,7 +375,7 @@ export const MusicVideoStage: React.FC<MusicVideoStageProps> = ({
 
   const handleVideoError = () => {
     isSeekingRef.current = false;
-    if (activeEmbedUrl) {
+    if (activeVideoId || activeEmbedUrl) {
       setVideoFallbackMode('embed');
     } else {
       setVideoFrameReady(false);
@@ -308,12 +391,9 @@ export const MusicVideoStage: React.FC<MusicVideoStageProps> = ({
 
   const showKenBurnsBackdrop =
     isVideoMode &&
-    (isLoadingVideo ||
-      (!activeStreamUrl && !activeEmbedUrl) ||
-      (effectiveVideoMode === 'stream' && activeStreamUrl && !videoFrameReady) ||
-      (effectiveVideoMode === 'embed' && !activeEmbedUrl));
+    (isLoadingVideo || (!activeStreamUrl && !activeVideoId && !activeEmbedUrl) || !videoFrameReady);
 
-  const noVideoFound = isVideoMode && !isLoadingVideo && !activeStreamUrl && !activeEmbedUrl;
+  const noVideoFound = isVideoMode && !isLoadingVideo && !activeStreamUrl && !activeVideoId && !activeEmbedUrl;
 
   return (
     <div className="relative w-full h-full overflow-hidden select-none bg-[#0a0a0f]">
@@ -368,31 +448,13 @@ export const MusicVideoStage: React.FC<MusicVideoStageProps> = ({
         />
       )}
 
-      {/* Clean Muted YouTube Embed Fallback */}
-      {isVideoMode && effectiveVideoMode === 'embed' && embedUrlWithOrigin && (
-        <iframe
-          ref={iframeRef}
-          key={`${visualMode}:${embedUrlWithOrigin}`}
-          src={embedUrlWithOrigin}
-          onLoad={() => {
-            const el = audioEngine.getElement();
-            const target = Math.max(
-              0,
-              Number.isFinite(el.currentTime) ? el.currentTime : currentTimeRef.current
-            );
-            if (target > 1.8) {
-              syncEmbedSeek(target);
-            }
-            lastEmbedSyncRef.current = target;
-            syncEmbedPlayback(isPlaying);
-          }}
-          sandbox="allow-scripts allow-same-origin allow-presentation"
-          allow="autoplay; encrypted-media"
-          referrerPolicy="strict-origin-when-cross-origin"
-          className={`relative z-[1] w-full h-full border-0 pointer-events-none ${
+      {/* Clean Muted YouTube IFrame API Stage */}
+      {isVideoMode && effectiveVideoMode === 'embed' && activeVideoId && (
+        <div
+          ref={ytHostRef}
+          className={`relative z-[1] w-full h-full pointer-events-none transition-opacity duration-700 ${
             isLyricsVideoMode ? 'scale-100 bg-black' : 'scale-[1.08]'
-          }`}
-          title={`${track.title} ${isLyricsVideoMode ? 'Lyrics Video' : 'Official Video'}`}
+          } ${videoFrameReady ? 'opacity-100' : 'opacity-0'}`}
         />
       )}
 
