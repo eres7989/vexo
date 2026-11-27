@@ -646,64 +646,14 @@ export const NowPlayingModal: React.FC = () => {
               <div className="absolute inset-0 bg-black/55" />
             </div>
 
-            {/* Visual stage: full-bleed in Lyrics Video mode, or softly masked past center in Video/Cover mode */}
+            {/* Left Side: Top Mode Pills + Dedicated Visual Stage + Compact Player Dock */}
             <div
-              className={
-                stageVisualMode === 'lyrics'
-                  ? 'pointer-events-none absolute inset-0 w-full h-full z-[1]'
-                  : 'pointer-events-none absolute inset-y-0 left-0 w-[64%] z-[1]'
-              }
-              style={
-                stageVisualMode === 'lyrics'
-                  ? undefined
-                  : {
-                      maskImage:
-                        'linear-gradient(to right, #000 0%, #000 50%, rgba(0,0,0,0.65) 70%, rgba(0,0,0,0.2) 86%, transparent 100%)',
-                      WebkitMaskImage:
-                        'linear-gradient(to right, #000 0%, #000 50%, rgba(0,0,0,0.65) 70%, rgba(0,0,0,0.2) 86%, transparent 100%)',
-                    }
-              }
-            >
-              <MusicVideoStage
-                track={currentTrack}
-                isPlaying={isPlaying}
-                currentTime={currentTime}
-                visualMode={stageVisualMode}
-                blendRightEdge={stageVisualMode !== 'lyrics'}
-              />
-            </div>
-
-            {/* Left Side: Top Mode Pills + Compact Player Dock */}
-            <div
-              className={`relative z-10 flex flex-col justify-between overflow-hidden ${
+              className={`relative z-10 flex flex-col justify-between gap-3 overflow-hidden p-5 xl:p-7 ${
                 stageVisualMode === 'lyrics' ? 'lg:col-span-12' : 'lg:col-span-6'
               }`}
             >
-              {/* Feathered Blend Scrims */}
-              {stageVisualMode === 'lyrics' ? (
-                <>
-                  <div
-                    aria-hidden="true"
-                    className="pointer-events-none absolute inset-x-0 top-0 h-24 z-[3] bg-gradient-to-b from-black/55 via-black/20 to-transparent"
-                  />
-                  <div
-                    aria-hidden="true"
-                    className="pointer-events-none absolute inset-x-0 bottom-0 h-44 z-[3] bg-gradient-to-t from-black/85 via-black/40 to-transparent"
-                  />
-                </>
-              ) : (
-                <div
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-x-0 bottom-0 h-56 z-[3] bg-gradient-to-t from-black/80 via-black/30 to-transparent"
-                  style={{
-                    maskImage: 'linear-gradient(to right, #000 0%, #000 72%, transparent 100%)',
-                    WebkitMaskImage: 'linear-gradient(to right, #000 0%, #000 72%, transparent 100%)',
-                  }}
-                />
-              )}
-
-              {/* Top-Left Visual Mode Switcher + Live Video Badge floating over full-bleed stage */}
-              <div className="relative z-10 p-5 xl:p-7 flex items-center justify-between gap-3 flex-wrap shrink-0">
+              {/* Top-Left Visual Mode Switcher + Live Video Badge */}
+              <div className="relative z-10 flex items-center justify-between gap-3 flex-wrap shrink-0">
                 {renderStageModePills()}
                 {(stageVisualMode === 'video' || stageVisualMode === 'lyrics') && (
                   <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full liquid-glass text-[11px] font-semibold text-white/90">
@@ -717,8 +667,22 @@ export const NowPlayingModal: React.FC = () => {
                 )}
               </div>
 
+              {/* Clean Framed Stage (never overlaps top controls, bottom transport bar, or synced lyrics) */}
+              <div
+                className={`relative z-[1] flex-1 min-h-0 w-full rounded-[24px] overflow-hidden border border-white/15 bg-black shadow-2xl ${
+                  stageVisualMode === 'lyrics' ? 'max-w-5xl mx-auto' : ''
+                }`}
+              >
+                <MusicVideoStage
+                  track={currentTrack}
+                  isPlaying={isPlaying}
+                  currentTime={currentTime}
+                  visualMode={stageVisualMode}
+                />
+              </div>
+
               {/* Bottom-Left Compact Player Dock */}
-              <div className="relative z-10 p-5 xl:p-7 space-y-3 mt-auto shrink-0">
+              <div className="relative z-10 space-y-3 shrink-0">
                 {/* Compact Track Pill + Favorite */}
                 <div className="flex items-center gap-3">
                   <div className="flex items-center gap-3 flex-1 min-w-0 liquid-glass rounded-[18px] p-2 pr-4">

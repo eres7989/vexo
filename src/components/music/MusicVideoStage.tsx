@@ -453,7 +453,7 @@ export const MusicVideoStage: React.FC<MusicVideoStageProps> = ({
         <div
           ref={ytHostRef}
           className={`relative z-[1] w-full h-full pointer-events-none transition-opacity duration-700 ${
-            isLyricsVideoMode ? 'scale-100 bg-black' : 'scale-[1.08]'
+            isLyricsVideoMode ? 'bg-black' : ''
           } ${videoFrameReady ? 'opacity-100' : 'opacity-0'}`}
         />
       )}

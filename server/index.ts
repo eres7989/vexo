@@ -346,14 +346,15 @@ function refreshDiscoverCache(q = '') {
     .finally(() => { discoverRefreshing = false; });
 }
 
-// Sequential warmup to prevent cold-start RAM spike
+// Sequential warmup: build live music Discover immediately on boot so first visitors get YT Music hits fast
 async function warmCatalogsSequentially() {
+  await new Promise(r => setTimeout(r, 250));
+  refreshDiscoverCache();
   await new Promise(r => setTimeout(r, 1500));
   await prefetchYTMusicStream('OsfAnsMY21M').catch(() => false);
-  refreshDiscoverCache();
-  await new Promise(r => setTimeout(r, 2000));
+  await new Promise(r => setTimeout(r, 1500));
   void getWatchHubFeed().catch(() => {});
-  await new Promise(r => setTimeout(r, 2000));
+  await new Promise(r => setTimeout(r, 1500));
   void getCombinedGamesCatalog().catch(() => {});
 }
 void warmCatalogsSequentially();
@@ -1506,9 +1507,19 @@ app.get('/api/cinema/torrent-file', async (req, res) => {
   res.send(result.buffer);
 });
 
-// ---------------- ANIME: AniList GraphQL (Free, No Key) ----------------
+// ---------------- ANIME: AniList GraphQL (Free, No Key) + Cache & Zanix Fallback ----------------
+const ANIME_CATALOG_TTL_MS = 15 * 60 * 1000;
+const animeCatalogCache = new Map<string, { items: any[]; expiresAt: number }>();
+
 app.get('/api/anime/catalog', async (req, res) => {
   const q = String(req.query.q || '').trim();
+  const cacheKey = q.toLowerCase();
+  const cached = animeCatalogCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    res.json({ items: cached.items });
+    return;
+  }
+
   const sort = q ? 'SEARCH_MATCH' : 'TRENDING_DESC';
   const graphql = `
     query ($search: String, $sort: [MediaSort]) {
@@ -1540,9 +1551,9 @@ app.get('/api/anime/catalog', async (req, res) => {
       }),
       signal: AbortSignal.timeout(6500),
     });
-    const json = (await r.json()) as { data?: { Page?: { media?: any[] } } };
-    const media = json.data?.Page?.media || [];
-    const items = media.map((m) => ({
+    const json = r.ok ? ((await r.json()) as { data?: { Page?: { media?: any[] } } }) : null;
+    const media = json?.data?.Page?.media || [];
+    let items = media.map((m) => ({
       id: `anilist-${m.id}`,
       anilistId: m.id,
       kind: 'anime',
@@ -1566,9 +1577,22 @@ app.get('/api/anime/catalog', async (req, res) => {
       }),
       source: 'anilist',
     }));
+
+    if (items.length === 0) {
+      items = await searchHiAnime(q).catch(() => []);
+    }
+
+    if (items.length > 0) {
+      if (animeCatalogCache.size >= 100) {
+        const oldest = animeCatalogCache.keys().next().value;
+        if (oldest !== undefined) animeCatalogCache.delete(oldest);
+      }
+      animeCatalogCache.set(cacheKey, { items, expiresAt: Date.now() + ANIME_CATALOG_TTL_MS });
+    }
     res.json({ items });
   } catch {
-    res.json({ items: [] });
+    const fallback = await searchHiAnime(q).catch(() => []);
+    res.json({ items: fallback });
   }
 });
 

@@ -72,7 +72,7 @@ const MAX_SAAVN_FALLBACK_CACHE = 500;
 const SAAVN_FALLBACK_TTL_MS = 25 * 60 * 1000;
 const saavnAudioFallbackCache = new Map<string, { enc: string | null; expiresAt: number }>();
 
-const YT_BLOCKED_COOLDOWN_MS = 3 * 60 * 1000;
+const YT_BLOCKED_COOLDOWN_MS = process.env.RENDER ? 60 * 60 * 1000 : 3 * 60 * 1000;
 let ytDirectBlockedUntil = 0;
 
 export function isYtStreamDegraded(): boolean {
@@ -996,6 +996,14 @@ function scoreOfficialVideoCandidate(
   if (artistMatchedInChannel && (chLow.includes('vevo') || chLow.includes('official'))) score += 20;
   if (chLow.includes('- topic')) score -= 18;
   if (normArtist && !artistMatchedInChannel && !chLow.includes('vevo')) score -= 25;
+
+  // Penalize award-show medleys and live concert performances vs official studio music videos
+  if (/\b(?:live\s+(?:from|at|on)|vma|vmas|grammy|brit\s+awards|coachella|snl|tiny\s+desk|medley|mashup|bbc\s+radio)\b/i.test(tLow)) {
+    score -= 75;
+  }
+  if (title.includes('/')) {
+    score -= 20;
+  }
 
   for (const penalty of ['reaction', 'cover', 'karaoke', '8d audio', 'slowed', 'reverb', 'sped up', 'nightcore', 'live performance']) {
     if (tLow.includes(penalty)) score -= 50;

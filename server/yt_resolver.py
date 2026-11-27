@@ -374,6 +374,11 @@ def _score_video_candidate(
     if norm_artist and not artist_matched and "vevo" not in ch_low:
         score -= 25
 
+    if re.search(r"\b(?:live\s+(?:from|at|on)|vma|vmas|grammy|brit\s+awards|coachella|snl|tiny\s+desk|medley|mashup|bbc\s+radio)\b", t_low):
+        score -= 75
+    if "/" in title:
+        score -= 20
+
     for penalty in ("reaction", "cover", "karaoke", "8d audio", "slowed", "reverb", "sped up", "nightcore", "live performance"):
         if penalty in t_low:
             score -= 50
