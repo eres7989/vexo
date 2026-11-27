@@ -1,4 +1,5 @@
 import contextlib
+import gc
 import json
 import re
 import sys
@@ -503,10 +504,14 @@ def handle_video_stream(video_id: str):
     return {"error": "Could not resolve video stream"}
 
 
+req_count = 0
 for raw_line in sys.stdin:
     line = raw_line.strip()
     if not line:
         continue
+    req_count += 1
+    if req_count % 25 == 0:
+        gc.collect()
     req_id = None
     try:
         req = json.loads(line)

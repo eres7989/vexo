@@ -4,6 +4,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
+import { gzipSync } from 'node:zlib';
 import {
   assertSafePublicUrl,
   fetchWithSafeRedirects,
@@ -48,10 +49,17 @@ app.set('trust proxy', 1);
 const PORT = Number(process.env.PORT || 3001);
 
 const LOCAL_ORIGIN_RE = /^https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?$/i;
+const RENDER_EXTERNAL_ORIGIN = (() => {
+  try {
+    return process.env.RENDER_EXTERNAL_URL ? new URL(process.env.RENDER_EXTERNAL_URL).origin : null;
+  } catch {
+    return null;
+  }
+})();
 app.use(
   cors({
     origin(origin, callback) {
-      if (!origin || LOCAL_ORIGIN_RE.test(origin)) {
+      if (!origin || LOCAL_ORIGIN_RE.test(origin) || (RENDER_EXTERNAL_ORIGIN && origin === RENDER_EXTERNAL_ORIGIN)) {
         callback(null, true);
       } else {
         callback(null, false);
@@ -66,11 +74,16 @@ app.use((req, res, next) => {
   const origJson = res.json.bind(res);
   (res as any).json = (body: unknown) => {
     const str = JSON.stringify(body);
-    if (str.length > 2048 && (req.headers['accept-encoding'] ?? '').includes('gzip')) {
-      const { gzipSync } = require('node:zlib') as typeof import('node:zlib');
+    if (
+      typeof str === 'string' &&
+      str.length > 2048 &&
+      (req.headers['accept-encoding'] ?? '').includes('gzip') &&
+      !res.headersSent
+    ) {
       const compressed = gzipSync(Buffer.from(str, 'utf8'));
       res.setHeader('Content-Encoding', 'gzip');
-      res.setHeader('Content-Type', 'application/json');
+      res.setHeader('Vary', 'Accept-Encoding');
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
       res.setHeader('Content-Length', compressed.length);
       return res.end(compressed) as any;
     }
@@ -2156,7 +2169,18 @@ const ALLOWED_LOCAL_ROOTS = [
   ...(process.env.ALLOW_DOWNLOADS_SCAN === 'true' ? [path.join(os.homedir(), 'Downloads')] : []),
 ];
 
+const MAX_LOCAL_STREAM_ENTRIES = 2000;
 const localStreamRegistry = new Map<string, string>();
+
+function registerLocalStream(id: string, realFile: string): void {
+  localStreamRegistry.delete(id);
+  while (localStreamRegistry.size >= MAX_LOCAL_STREAM_ENTRIES) {
+    const oldest = localStreamRegistry.keys().next().value;
+    if (oldest !== undefined) localStreamRegistry.delete(oldest);
+    else break;
+  }
+  localStreamRegistry.set(id, realFile);
+}
 
 function resolveRealPathOrNull(p: string): string | null {
   try {
@@ -2215,7 +2239,7 @@ function scanFolder(dirPath: string, depth = 0): { audio: any[]; video: any[]; r
         const base = path.basename(entry.name, ext);
         if (AUDIO_EXT.has(ext)) {
           const id = makeOpaqueMediaId('local-audio', realFile);
-          localStreamRegistry.set(id, realFile);
+          registerLocalStream(id, realFile);
           const streamUrl = `/api/local/stream?id=${encodeURIComponent(id)}`;
           result.audio.push({
             id,
@@ -2229,7 +2253,7 @@ function scanFolder(dirPath: string, depth = 0): { audio: any[]; video: any[]; r
           });
         } else if (VIDEO_EXT.has(ext)) {
           const id = makeOpaqueMediaId('local-video', realFile);
-          localStreamRegistry.set(id, realFile);
+          registerLocalStream(id, realFile);
           const streamUrl = `/api/local/stream?id=${encodeURIComponent(id)}`;
           result.video.push({
             id,
@@ -2247,7 +2271,7 @@ function scanFolder(dirPath: string, depth = 0): { audio: any[]; video: any[]; r
           if (ext === '.zip' && !isInsideDir(realFile, MEDIA_DIR)) continue;
 
           const id = makeOpaqueMediaId('local-rom', realFile);
-          localStreamRegistry.set(id, realFile);
+          registerLocalStream(id, realFile);
           const streamUrl = `/api/local/stream?id=${encodeURIComponent(id)}`;
           const core =
             ext === '.nes'

@@ -122,6 +122,9 @@ function findPythonBin(): string | null {
 
 let pyWorker: ChildProcessWithoutNullStreams | null = null;
 let pyReqSeq = 1;
+let pyHandledSinceSpawn = 0;
+const MAX_PY_PENDING = 24;
+const MAX_PY_REQS_PER_WORKER = 200;
 const pyPending = new Map<
   number,
   { resolve: (val: any) => void; reject: (err: Error) => void; timer: ReturnType<typeof setTimeout> }
@@ -162,8 +165,13 @@ function ensurePythonWorker(): ChildProcessWithoutNullStreams | null {
       if (!entry) return;
       clearTimeout(entry.timer);
       pyPending.delete(msg.id);
+      pyHandledSinceSpawn++;
       if (msg.ok) entry.resolve(msg.data);
       else entry.reject(new Error(msg.data?.error || 'Python resolver error'));
+      if (pyHandledSinceSpawn >= MAX_PY_REQS_PER_WORKER && pyPending.size === 0 && pyWorker === proc) {
+        pyWorker = null;
+        try { proc.kill(); } catch {}
+      }
     } catch {
       // ignore non-JSON log lines
     }
@@ -186,11 +194,15 @@ function ensurePythonWorker(): ChildProcessWithoutNullStreams | null {
     rejectAllPending('Python worker exited');
   });
 
+  pyHandledSinceSpawn = 0;
   pyWorker = proc;
   return proc;
 }
 
 function callPythonWorker<T>(payload: Record<string, unknown>, timeoutMs = 9000): Promise<T> {
+  if (pyPending.size >= MAX_PY_PENDING) {
+    return Promise.reject(new Error('Python worker busy'));
+  }
   const proc = ensurePythonWorker();
   if (!proc) return Promise.reject(new Error('Python worker unavailable'));
 

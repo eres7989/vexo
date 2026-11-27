@@ -94,7 +94,7 @@ export async function searchJioSaavn(query: string, englishOnly = false) {
     ? raw.filter((x) => String(x.language || '').toLowerCase() === 'english')
     : raw;
   const results = mapResults(filtered.length > 0 ? filtered : raw);
-  searchCache.set(cacheKey, { results, expiresAt: Date.now() + SEARCH_CACHE_TTL });
+  setBounded(searchCache, cacheKey, { results, expiresAt: Date.now() + SEARCH_CACHE_TTL }, 250);
   return results;
 }
 
@@ -116,7 +116,7 @@ async function resolveSaavnCdnUrl(enc: string): Promise<string | null> {
     .replace('https://web.saavncdn.com', 'https://aac.saavncdn.com')
     .replace(/\?$/, '');
 
-  authUrlCache.set(enc, { url: cleanUrl, expiresAt: Date.now() + 20 * 60 * 1000 });
+  setBounded(authUrlCache, enc, { url: cleanUrl, expiresAt: Date.now() + 20 * 60 * 1000 }, 500);
   return cleanUrl;
 }
 
