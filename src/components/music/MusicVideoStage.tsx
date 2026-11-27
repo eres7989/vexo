@@ -29,6 +29,77 @@ interface MusicVideoApiResponse {
 
 const FALLBACK_COVER = '/covers/cover-fallback.svg';
 
+const VIDEO_CLIENT_CACHE_TTL_MS = 30 * 60 * 1000;
+const videoClientCache = new Map<string, { video: ResolvedVideoData | null; expiresAt: number }>();
+const videoClientInFlight = new Map<string, Promise<ResolvedVideoData | null>>();
+
+function getCachedMusicVideo(
+  trackId: string,
+  variant: 'official' | 'lyric'
+): ResolvedVideoData | null | undefined {
+  const key = `${variant}:${trackId}`;
+  const entry = videoClientCache.get(key);
+  if (entry && entry.expiresAt > Date.now()) {
+    videoClientCache.delete(key);
+    videoClientCache.set(key, entry);
+    return entry.video;
+  }
+  return undefined;
+}
+
+async function fetchOrReuseMusicVideo(
+  track: Pick<Track, 'id' | 'title' | 'artist'>,
+  variant: 'official' | 'lyric',
+  signal?: AbortSignal
+): Promise<ResolvedVideoData | null> {
+  const key = `${variant}:${track.id}`;
+  const cached = getCachedMusicVideo(track.id, variant);
+  if (cached !== undefined) return cached;
+
+  const existingReq = videoClientInFlight.get(key);
+  if (existingReq) return existingReq;
+
+  const params = new URLSearchParams({
+    title: track.title,
+    artist: track.artist,
+    id: track.id,
+    variant,
+  });
+
+  const promise = fetch(`/api/music/video?${params.toString()}`, { signal })
+    .then(async (r) => {
+      if (!r.ok) return null;
+      const data = (await r.json()) as MusicVideoApiResponse;
+      return data?.video ?? null;
+    })
+    .then((video) => {
+      if (videoClientCache.size >= 150) {
+        const oldest = videoClientCache.keys().next().value;
+        if (oldest !== undefined) videoClientCache.delete(oldest);
+      }
+      videoClientCache.set(key, { video, expiresAt: Date.now() + VIDEO_CLIENT_CACHE_TTL_MS });
+      return video;
+    })
+    .catch(() => null)
+    .finally(() => {
+      videoClientInFlight.delete(key);
+    });
+
+  if (!signal) {
+    videoClientInFlight.set(key, promise);
+  }
+  return promise;
+}
+
+/** Pre-resolve official & lyric music video metadata for upcoming queue tracks so Next transitions feel instant. */
+export function prefetchTrackVideos(track: Pick<Track, 'id' | 'title' | 'artist' | 'videoUrl'>) {
+  if (!track?.id || !track.title) return;
+  if (!track.videoUrl) {
+    void fetchOrReuseMusicVideo(track, 'official');
+  }
+  void fetchOrReuseMusicVideo(track, 'lyric');
+}
+
 export const MusicVideoStage: React.FC<MusicVideoStageProps> = ({
   track,
   isPlaying,
@@ -79,32 +150,26 @@ export const MusicVideoStage: React.FC<MusicVideoStageProps> = ({
       return;
     }
 
+    const variant: 'official' | 'lyric' = visualMode === 'lyrics' ? 'lyric' : 'official';
+    const cached = getCachedMusicVideo(track.id, variant);
+    if (cached !== undefined) {
+      setResolvedVideo(cached);
+      setIsLoadingVideo(false);
+      return;
+    }
+
     setResolvedVideo(null);
     setIsLoadingVideo(true);
 
     const controller = new AbortController();
-    const params = new URLSearchParams({
-      title: track.title,
-      artist: track.artist,
-      id: track.id,
-      variant: visualMode === 'lyrics' ? 'lyric' : 'official',
-    });
-
-    fetch(`/api/music/video?${params.toString()}`, { signal: controller.signal })
-      .then(async (r) => {
-        if (!r.ok) {
-          throw new Error(`Video lookup failed (${r.status})`);
-        }
-        return (await r.json()) as MusicVideoApiResponse;
-      })
-      .then((data) => {
+    fetchOrReuseMusicVideo(track, variant, controller.signal)
+      .then((video) => {
         if (seqRef.current !== reqSeq) return;
-        setResolvedVideo(data?.video ?? null);
+        setResolvedVideo(video);
         setIsLoadingVideo(false);
       })
-      .catch((err: unknown) => {
+      .catch(() => {
         if (controller.signal.aborted || seqRef.current !== reqSeq) return;
-        if (err instanceof DOMException && err.name === 'AbortError') return;
         setResolvedVideo(null);
         setIsLoadingVideo(false);
       });
@@ -159,6 +224,9 @@ export const MusicVideoStage: React.FC<MusicVideoStageProps> = ({
             rel: 0,
             modestbranding: 1,
             playsinline: 1,
+            iv_load_policy: 3,
+            disablekb: 1,
+            fs: 0,
             enablejsapi: 1,
             start: startSec,
             origin: window.location.origin,

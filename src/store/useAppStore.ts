@@ -20,6 +20,8 @@ import type {
 } from '../types/media';
 import { SEED_ALBUMS, SEED_ARTISTS, SEED_GAMES, SEED_MOVIES, SEED_TRACKS } from '../data/seedCatalog';
 import { audioEngine } from '../audio/audioEngine';
+import { prefetchTrackVideos } from '../components/music/MusicVideoStage';
+import { loadYouTubeIframeAPI } from '../lib/youtubeApi';
 import { extractPaletteFromImage, hashPalette } from '../utils/colorExtract';
 import { db, type FavoriteEntry } from '../db/storage';
 import { supabase } from '../lib/supabase';
@@ -828,6 +830,42 @@ export const useAppStore = create<AppState>((set, get) => {
       });
   };
 
+  const prefetchedLyricsIds = new Set<string>();
+  const prefetchLyricsInBackground = (track: Track) => {
+    if (!track || track.source === 'local' || !track.title || track.syncedLyrics) return;
+    const dur =
+      typeof track.duration === 'number' && Number.isFinite(track.duration) && track.duration > 0
+        ? Math.round(track.duration)
+        : 0;
+    const fetchKey = `${track.id}:${dur}`;
+    if (lyricsCache.has(fetchKey) || prefetchedLyricsIds.has(track.id)) return;
+    prefetchedLyricsIds.add(track.id);
+    if (prefetchedLyricsIds.size > 200) {
+      const oldest = prefetchedLyricsIds.values().next().value;
+      if (oldest !== undefined) prefetchedLyricsIds.delete(oldest);
+    }
+
+    const url = `/api/music/lyrics?artist=${encodeURIComponent(track.artist)}&title=${encodeURIComponent(track.title)}${
+      dur > 0 ? `&duration=${dur}` : ''
+    }`;
+
+    fetch(url)
+      .then((r) => (r.ok ? (r.json() as Promise<{ syncedLyrics?: string; plainLyrics?: string }>) : null))
+      .then((data) => {
+        if (!data) return;
+        const entry = {
+          syncedLyrics: data.syncedLyrics || undefined,
+          plainLyrics: data.plainLyrics || undefined,
+        };
+        if (lyricsCache.size >= 200) {
+          const oldestKey = lyricsCache.keys().next().value;
+          if (oldestKey !== undefined) lyricsCache.delete(oldestKey);
+        }
+        lyricsCache.set(fetchKey, entry);
+      })
+      .catch(() => {});
+  };
+
   // Attach unified audio engine listeners once (supports both HTMLAudio and YouTube IFrame audio)
   const el = audioEngine.getElement();
   const initialNormalize = readBoolStorage('sq_normalize_vol', true);
@@ -1004,11 +1042,23 @@ export const useAppStore = create<AppState>((set, get) => {
       track.source === 'local' ||
       track.source === 'ytmusic';
 
-    // Pre-fetch next YT Music track stream URL in background for zero-delay transitions
+    // Pre-fetch current track videos + next 2 queue tracks (audio resolve, videos, lyrics) for instant Next transitions
+    prefetchTrackVideos(track);
     const curIdx = finalQueue.findIndex((t) => t.id === track.id);
-    const nextItem = finalQueue[(curIdx + 1) % finalQueue.length];
-    if (nextItem && nextItem.id !== track.id && nextItem.source === 'ytmusic') {
-      void fetch(`/api/music/prefetch?id=${encodeURIComponent(nextItem.id)}`).catch(() => {});
+    const upcomingOffsets = [1, 2];
+    for (const offset of upcomingOffsets) {
+      if (finalQueue.length <= offset) break;
+      const nextItem = finalQueue[(Math.max(0, curIdx) + offset) % finalQueue.length];
+      if (!nextItem || nextItem.id === track.id) continue;
+      window.setTimeout(() => {
+        if (get().currentTrack?.id !== track.id) return;
+        if (nextItem.source === 'ytmusic') {
+          audioEngine.prefetchAudio(nextItem.audioUrl);
+          void fetch(`/api/music/prefetch?id=${encodeURIComponent(nextItem.id)}`).catch(() => {});
+        }
+        prefetchTrackVideos(nextItem);
+        prefetchLyricsInBackground(nextItem);
+      }, offset * 350);
     }
     const preferredAudioUrl = resolveAudioUrlForQuality(
       track.audioUrl,
@@ -2134,7 +2184,10 @@ export const useAppStore = create<AppState>((set, get) => {
           }
           const firstYt = liveTracks.find((t) => t.source === 'ytmusic');
           if (firstYt) {
-            void fetch(`/api/music/prefetch?id=${encodeURIComponent(firstYt.id)}`).catch(() => {});
+            void loadYouTubeIframeAPI().catch(() => {});
+            audioEngine.prefetchAudio(firstYt.audioUrl);
+            prefetchTrackVideos(firstYt);
+            prefetchLyricsInBackground(firstYt);
           }
         }
         if (moviesRes.status === 'fulfilled' && Array.isArray(moviesRes.value?.items) && moviesRes.value.items.length > 0) {

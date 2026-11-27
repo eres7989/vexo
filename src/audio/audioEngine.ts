@@ -33,6 +33,14 @@ class AudioEngine {
   private ytPlaying = false;
   private ytActiveLoadResolve: (() => void) | null = null;
   private ytActiveLoadReject: ((err: Error) => void) | null = null;
+  private ytResolveCache = new Map<
+    string,
+    { data: { mode: 'stream'; url: string } | { mode: 'yt_iframe'; videoId: string }; expiresAt: number }
+  >();
+  private ytResolveInFlight = new Map<
+    string,
+    Promise<{ mode: 'stream'; url: string } | { mode: 'yt_iframe'; videoId: string } | null>
+  >();
 
   constructor() {
     this.audio = new Audio();
@@ -395,35 +403,71 @@ class AudioEngine {
     });
   }
 
+  private async resolveYtTarget(
+    videoId: string
+  ): Promise<{ mode: 'stream'; url: string } | { mode: 'yt_iframe'; videoId: string } | null> {
+    const cached = this.ytResolveCache.get(videoId);
+    if (cached && cached.expiresAt > Date.now()) {
+      this.ytResolveCache.delete(videoId);
+      this.ytResolveCache.set(videoId, cached);
+      return cached.data;
+    }
+
+    const pending = this.ytResolveInFlight.get(videoId);
+    if (pending) return pending;
+
+    const req = (async () => {
+      try {
+        const res = await fetch(`/api/music/yt-resolve?id=${encodeURIComponent(videoId)}`);
+        if (!res.ok) return null;
+        const data = (await res.json()) as
+          | { mode: 'stream'; url: string }
+          | { mode: 'yt_iframe'; videoId: string };
+        if (this.ytResolveCache.size >= 150) {
+          const oldest = this.ytResolveCache.keys().next().value;
+          if (oldest !== undefined) this.ytResolveCache.delete(oldest);
+        }
+        this.ytResolveCache.set(videoId, { data, expiresAt: Date.now() + 25 * 60 * 1000 });
+        return data;
+      } catch {
+        return null;
+      } finally {
+        this.ytResolveInFlight.delete(videoId);
+      }
+    })();
+
+    this.ytResolveInFlight.set(videoId, req);
+    return req;
+  }
+
+  prefetchAudio(url: string) {
+    if (!url || typeof window === 'undefined') return;
+    void loadYouTubeIframeAPI().catch(() => {});
+    const ytMatch = /^\/api\/music\/yt-stream\?id=([^&]+)/i.exec(url);
+    if (ytMatch?.[1]) {
+      const videoId = decodeURIComponent(ytMatch[1]).replace(/^yt-/, '').trim();
+      void this.resolveYtTarget(videoId);
+    }
+  }
+
   async loadAndPlay(url: string, allowCors: boolean): Promise<void> {
     const seq = ++this.loadSeq;
     const ytMatch = /^\/api\/music\/yt-stream\?id=([^&]+)/i.exec(url);
 
     if (ytMatch?.[1]) {
       const videoId = decodeURIComponent(ytMatch[1]).replace(/^yt-/, '').trim();
-      try {
-        const res = await fetch(`/api/music/yt-resolve?id=${encodeURIComponent(videoId)}`);
-        if (seq !== this.loadSeq) return;
-        if (res.ok) {
-          const data = (await res.json()) as
-            | { mode: 'stream'; url: string }
-            | { mode: 'yt_iframe'; videoId: string };
-          if (seq !== this.loadSeq) return;
-          if (data.mode === 'stream' && data.url) {
-            await this.loadHtmlAudio(data.url, data.url.startsWith('/') || allowCors, seq);
-            return;
-          }
-          if (data.mode === 'yt_iframe' && data.videoId) {
-            await this.loadYouTubeAudio(data.videoId, seq);
-            return;
-          }
-        }
-      } catch {
-        if (seq !== this.loadSeq) return;
-        // Fall through to YouTube iframe directly if resolve request failed
-        await this.loadYouTubeAudio(videoId, seq);
+      const data = await this.resolveYtTarget(videoId);
+      if (seq !== this.loadSeq) return;
+      if (data?.mode === 'stream' && data.url) {
+        await this.loadHtmlAudio(data.url, data.url.startsWith('/') || allowCors, seq);
         return;
       }
+      if (data?.mode === 'yt_iframe' && data.videoId) {
+        await this.loadYouTubeAudio(data.videoId, seq);
+        return;
+      }
+      await this.loadYouTubeAudio(videoId, seq);
+      return;
     }
 
     await this.loadHtmlAudio(url, allowCors, seq);
