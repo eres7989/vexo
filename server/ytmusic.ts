@@ -9,7 +9,11 @@ import {
   InvalidUrlError,
   SsrfBlockedError,
 } from './netGuard.js';
-import { sanitizeAudioDownloadFilename } from './jiosaavn.js';
+import {
+  findBestSaavnFallbackEnc,
+  proxySaavnStream,
+  sanitizeAudioDownloadFilename,
+} from './jiosaavn.js';
 
 export interface YTMusicTrack {
   id: string;
@@ -60,6 +64,79 @@ const videoStreamCache = new Map<string, CachedStreamEntry>();
 const MAX_VIDEO_SEARCH_CACHE = 300;
 const VIDEO_SEARCH_TTL_MS = 6 * 60 * 60 * 1000;
 const videoSearchCache = new Map<string, { value: OfficialMusicVideo; expiresAt: number }>();
+
+const MAX_TRACK_META = 1500;
+const ytTrackMetaCache = new Map<string, { title: string; artist: string }>();
+
+const MAX_SAAVN_FALLBACK_CACHE = 500;
+const SAAVN_FALLBACK_TTL_MS = 25 * 60 * 1000;
+const saavnAudioFallbackCache = new Map<string, { enc: string | null; expiresAt: number }>();
+
+const YT_BLOCKED_COOLDOWN_MS = 3 * 60 * 1000;
+let ytDirectBlockedUntil = 0;
+
+export function isYtStreamDegraded(): boolean {
+  return Date.now() < ytDirectBlockedUntil;
+}
+
+function recordYtTrackMeta(tracks: YTMusicTrack[]): void {
+  for (const t of tracks) {
+    const vid = String(t.videoId || t.id || '').replace(/^yt-/, '').trim();
+    if (!YT_VIDEO_ID_RE.test(vid) || !t.title) continue;
+    setBoundedCache(ytTrackMetaCache, MAX_TRACK_META, vid, {
+      title: t.title,
+      artist: t.artist || '',
+    });
+  }
+}
+
+async function resolveTrackMetaForVideo(
+  videoId: string
+): Promise<{ title: string; artist: string } | null> {
+  const cached = ytTrackMetaCache.get(videoId);
+  if (cached) {
+    ytTrackMetaCache.delete(videoId);
+    ytTrackMetaCache.set(videoId, cached);
+    return cached;
+  }
+
+  try {
+    const oembedUrl = `https://www.youtube.com/oembed?url=${encodeURIComponent(
+      `https://www.youtube.com/watch?v=${videoId}`
+    )}&format=json`;
+    const data = await fetchJson<{ title?: string; author_name?: string }>(oembedUrl, undefined, 2500);
+    if (data?.title) {
+      const meta = {
+        title: String(data.title).trim(),
+        artist: String(data.author_name || '').replace(/\s*-\s*topic$/i, '').trim(),
+      };
+      setBoundedCache(ytTrackMetaCache, MAX_TRACK_META, videoId, meta);
+      return meta;
+    }
+  } catch {
+    // ignore oembed failure
+  }
+  return null;
+}
+
+async function resolveSaavnEncForYouTube(videoId: string): Promise<string | null> {
+  const cached = saavnAudioFallbackCache.get(videoId);
+  if (cached && cached.expiresAt > Date.now()) {
+    saavnAudioFallbackCache.delete(videoId);
+    saavnAudioFallbackCache.set(videoId, cached);
+    return cached.enc;
+  }
+
+  const meta = await resolveTrackMetaForVideo(videoId);
+  if (!meta?.title) return null;
+
+  const enc = await findBestSaavnFallbackEnc(meta.title, meta.artist).catch(() => null);
+  setBoundedCache(saavnAudioFallbackCache, MAX_SAAVN_FALLBACK_CACHE, videoId, {
+    enc,
+    expiresAt: Date.now() + SAAVN_FALLBACK_TTL_MS,
+  });
+  return enc;
+}
 
 function setBoundedCache<V>(cache: Map<string, V>, maxEntries: number, key: string, value: V): void {
   cache.delete(key);
@@ -329,13 +406,16 @@ export async function searchYTMusic(query: string): Promise<YTMusicTrack[]> {
     const pyRes = await callPythonWorker<{ tracks?: YTMusicTrack[] }>({ action: 'search', query: q }, 6000);
     if (pyRes.tracks && pyRes.tracks.length > 0) {
       const singles = filterSingleTracks(pyRes.tracks);
+      recordYtTrackMeta(singles);
       if (singles.length > 0) return singles;
     }
   } catch {
     // fallback to InnerTube
   }
   try {
-    return filterSingleTracks(await searchInnerTubeFallback(q));
+    const singles = filterSingleTracks(await searchInnerTubeFallback(q));
+    recordYtTrackMeta(singles);
+    return singles;
   } catch {
     return [];
   }
@@ -355,6 +435,7 @@ export async function getYTMusicTrending(): Promise<YTMusicTrack[]> {
     const pyRes = await callPythonWorker<{ tracks?: YTMusicTrack[] }>({ action: 'charts' }, 7000);
     if (pyRes.tracks && pyRes.tracks.length > 0) {
       chartSingles = filterSingleTracks(pyRes.tracks).filter((t) => Number(t.duration) <= 600);
+      recordYtTrackMeta(chartSingles);
       if (chartSingles.length >= 4) {
         trendingCache = { tracks: chartSingles, expiresAt: Date.now() + TRENDING_TTL };
         return chartSingles;
@@ -377,6 +458,7 @@ export async function getYTMusicTrending(): Promise<YTMusicTrack[]> {
   }
 
   if (combined.length > 0) {
+    recordYtTrackMeta(combined);
     trendingCache = { tracks: combined, expiresAt: Date.now() + TRENDING_TTL };
   }
   return combined;
@@ -386,72 +468,80 @@ async function resolveViaPiped(
   videoId: string,
   kind: 'audio' | 'video'
 ): Promise<{ url: string; mime: string } | null> {
-  for (const base of PIPED_INSTANCES) {
-    try {
-      const data = await fetchJson<{ audioStreams?: any[]; videoStreams?: any[] }>(
-        `${base}/streams/${videoId}`,
-        undefined,
-        3500
-      );
-      if (kind === 'video') {
-        const streams = (data.videoStreams || []).filter(
-          (s) => s.url && !s.videoOnly && String(s.mimeType || '').includes('mp4')
+  try {
+    return await Promise.any(
+      PIPED_INSTANCES.map(async (base) => {
+        const data = await fetchJson<{ audioStreams?: any[]; videoStreams?: any[] }>(
+          `${base}/streams/${videoId}`,
+          undefined,
+          2500
         );
-        if (streams.length === 0) continue;
-        const under720 = streams.filter((s) => Number(s.height || 0) <= 720);
-        const pool = under720.length > 0 ? under720 : streams;
-        pool.sort((a, b) => Number(b.height || 0) - Number(a.height || 0) || Number(b.bitrate || 0) - Number(a.bitrate || 0));
-        return { url: pool[0].url, mime: String(pool[0].mimeType || 'video/mp4').split(';')[0] };
-      }
-      const streams = (data.audioStreams || []).filter((s) => s.url);
-      if (streams.length === 0) continue;
-      streams.sort((a, b) => Number(b.bitrate || 0) - Number(a.bitrate || 0));
-      const best = streams.find((s) => String(s.mimeType || '').includes('mp4')) || streams[0];
-      return { url: best.url, mime: best.mimeType || 'audio/mp4' };
-    } catch {
-      // next instance
-    }
+        if (kind === 'video') {
+          const streams = (data.videoStreams || []).filter(
+            (s) => s.url && !s.videoOnly && String(s.mimeType || '').includes('mp4')
+          );
+          if (streams.length === 0) throw new Error('No piped video streams');
+          const under720 = streams.filter((s) => Number(s.height || 0) <= 720);
+          const pool = under720.length > 0 ? under720 : streams;
+          pool.sort(
+            (a, b) =>
+              Number(b.height || 0) - Number(a.height || 0) ||
+              Number(b.bitrate || 0) - Number(a.bitrate || 0)
+          );
+          return { url: pool[0].url, mime: String(pool[0].mimeType || 'video/mp4').split(';')[0] };
+        }
+        const streams = (data.audioStreams || []).filter((s) => s.url);
+        if (streams.length === 0) throw new Error('No piped audio streams');
+        streams.sort((a, b) => Number(b.bitrate || 0) - Number(a.bitrate || 0));
+        const best = streams.find((s) => String(s.mimeType || '').includes('mp4')) || streams[0];
+        return { url: best.url, mime: best.mimeType || 'audio/mp4' };
+      })
+    );
+  } catch {
+    return null;
   }
-  return null;
 }
 
 async function resolveViaInvidious(
   videoId: string,
   kind: 'audio' | 'video'
 ): Promise<{ url: string; mime: string } | null> {
-  for (const base of INVIDIOUS_INSTANCES) {
-    try {
-      const data = await fetchJson<{ adaptiveFormats?: any[]; formatStreams?: any[] }>(
-        `${base}/api/v1/videos/${videoId}`,
-        undefined,
-        3500
-      );
-      if (kind === 'video') {
-        const progressive = (data.formatStreams || []).filter(
-          (f) => f.url && String(f.type || '').includes('video/mp4')
+  try {
+    return await Promise.any(
+      INVIDIOUS_INSTANCES.map(async (base) => {
+        const data = await fetchJson<{ adaptiveFormats?: any[]; formatStreams?: any[] }>(
+          `${base}/api/v1/videos/${videoId}`,
+          undefined,
+          2500
         );
-        if (progressive.length === 0) continue;
-        const under720 = progressive.filter((f) => Number.parseInt(String(f.resolution || '0'), 10) <= 720);
-        const pool = under720.length > 0 ? under720 : progressive;
-        pool.sort(
-          (a, b) =>
-            Number.parseInt(String(b.resolution || '0'), 10) -
-            Number.parseInt(String(a.resolution || '0'), 10)
+        if (kind === 'video') {
+          const progressive = (data.formatStreams || []).filter(
+            (f) => f.url && String(f.type || '').includes('video/mp4')
+          );
+          if (progressive.length === 0) throw new Error('No invidious video streams');
+          const under720 = progressive.filter(
+            (f) => Number.parseInt(String(f.resolution || '0'), 10) <= 720
+          );
+          const pool = under720.length > 0 ? under720 : progressive;
+          pool.sort(
+            (a, b) =>
+              Number.parseInt(String(b.resolution || '0'), 10) -
+              Number.parseInt(String(a.resolution || '0'), 10)
+          );
+          return { url: pool[0].url, mime: String(pool[0].type || 'video/mp4').split(';')[0] };
+        }
+        const audio = (data.adaptiveFormats || []).filter(
+          (f) => f.url && String(f.type || '').startsWith('audio/')
         );
-        return { url: pool[0].url, mime: String(pool[0].type || 'video/mp4').split(';')[0] };
-      }
-      const audio = (data.adaptiveFormats || []).filter(
-        (f) => f.url && String(f.type || '').startsWith('audio/')
-      );
-      if (audio.length === 0) continue;
-      audio.sort((a, b) => Number(b.bitrate || 0) - Number(a.bitrate || 0));
-      const best = audio.find((a) => String(a.type).includes('audio/mp4')) || audio[0];
-      return { url: best.url, mime: String(best.type || 'audio/mp4').split(';')[0] };
-    } catch {
-      // next instance
-    }
+        if (audio.length === 0) throw new Error('No invidious audio streams');
+        audio.sort((a, b) => Number(b.bitrate || 0) - Number(a.bitrate || 0));
+        const best = audio.find((a) => String(a.type).includes('audio/mp4')) || audio[0];
+        return { url: best.url, mime: String(best.type || 'audio/mp4').split(';')[0] };
+      })
+    );
+  } catch {
+    return null;
   }
-  return null;
 }
 
 async function resolveStreamByKind(
@@ -462,6 +552,11 @@ async function resolveStreamByKind(
   const cached = getFreshStreamCache(cache, videoId);
   if (cached) return cached;
 
+  // Fast-skip YouTube extraction while on cooldown (prevents multi-second hangs on cloud IPs)
+  if (Date.now() < ytDirectBlockedUntil) {
+    return null;
+  }
+
   const action = kind === 'video' ? 'video_stream' : 'stream';
   const defaultMime = kind === 'video' ? 'video/mp4' : 'audio/mp4';
 
@@ -469,9 +564,10 @@ async function resolveStreamByKind(
   try {
     const pyRes = await callPythonWorker<{ url?: string; mime?: string; ua?: string }>(
       { action, videoId },
-      12000
+      9000
     );
     if (pyRes.url) {
+      ytDirectBlockedUntil = 0;
       const entry = {
         url: pyRes.url,
         mime: pyRes.mime || defaultMime,
@@ -485,15 +581,28 @@ async function resolveStreamByKind(
     // fallback to Piped / Invidious
   }
 
-  const resolved =
-    (await resolveViaPiped(videoId, kind)) || (await resolveViaInvidious(videoId, kind));
+  const resolved = await Promise.any([
+    resolveViaPiped(videoId, kind).then((r) => {
+      if (!r) throw new Error('piped empty');
+      return r;
+    }),
+    resolveViaInvidious(videoId, kind).then((r) => {
+      if (!r) throw new Error('invidious empty');
+      return r;
+    }),
+  ]).catch(() => null);
+
   if (resolved) {
+    ytDirectBlockedUntil = 0;
     setBoundedCache(cache, MAX_STREAM_CACHE, videoId, {
       ...resolved,
       expiresAt: Date.now() + 25 * 60 * 1000,
     });
+    return resolved;
   }
-  return resolved;
+
+  ytDirectBlockedUntil = Date.now() + YT_BLOCKED_COOLDOWN_MS;
+  return null;
 }
 
 export async function resolveYTMusicStream(
@@ -541,6 +650,13 @@ async function proxyYTStream(
 
   let resolved = await resolveStream(videoId);
   if (!resolved) {
+    if (kind === 'audio') {
+      const saavnEnc = await resolveSaavnEncForYouTube(videoId).catch(() => null);
+      if (saavnEnc) {
+        await proxySaavnStream(req, res, saavnEnc);
+        return;
+      }
+    }
     res.status(502).json({ error: 'Could not resolve stream URL' });
     return;
   }
@@ -586,6 +702,13 @@ async function proxyYTStream(
       await probe.body?.cancel().catch(() => {});
       if (!probeOk) {
         cache.delete(videoId);
+        if (kind === 'audio') {
+          const saavnEnc = await resolveSaavnEncForYouTube(videoId).catch(() => null);
+          if (saavnEnc) {
+            await proxySaavnStream(req, res, saavnEnc);
+            return;
+          }
+        }
         res.status(probeStatus).end();
         return;
       }
@@ -613,6 +736,13 @@ async function proxyYTStream(
     if (!upstream.ok && upstream.status !== 206) {
       await upstream.body?.cancel().catch(() => {});
       cache.delete(videoId);
+      if (kind === 'audio') {
+        const saavnEnc = await resolveSaavnEncForYouTube(videoId).catch(() => null);
+        if (saavnEnc) {
+          await proxySaavnStream(req, res, saavnEnc);
+          return;
+        }
+      }
       res.status(upstream.status).end();
       return;
     }
@@ -842,7 +972,7 @@ export async function searchOfficialMusicVideo(params: {
     if (cached && cached.expiresAt > Date.now()) {
       videoSearchCache.delete(cacheKey);
       videoSearchCache.set(cacheKey, cached);
-      return cached.value;
+      return isYtStreamDegraded() ? { ...cached.value, streamUrl: '' } : cached.value;
     }
   }
 
@@ -904,6 +1034,10 @@ export async function searchOfficialMusicVideo(params: {
       value: resolved,
       expiresAt: Date.now() + VIDEO_SEARCH_TTL_MS,
     });
+  }
+
+  if (resolved && isYtStreamDegraded()) {
+    return { ...resolved, streamUrl: '' };
   }
 
   return resolved;

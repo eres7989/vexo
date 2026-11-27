@@ -49,7 +49,27 @@ class AudioEngine {
     if (this.ctx && this.ctx.state === 'suspended') {
       await this.ctx.resume().catch(() => {});
     }
-    await this.audio.play();
+
+    let timeoutId: number | undefined;
+    try {
+      await Promise.race([
+        this.audio.play(),
+        new Promise<never>((_, reject) => {
+          timeoutId = window.setTimeout(() => {
+            reject(new Error('Audio stream load timeout'));
+          }, 14000);
+        }),
+      ]);
+    } catch (err) {
+      if (this.audio.src === url && this.audio.readyState < 2) {
+        this.audio.pause();
+        this.audio.removeAttribute('src');
+        this.audio.load();
+      }
+      throw err;
+    } finally {
+      if (timeoutId !== undefined) window.clearTimeout(timeoutId);
+    }
   }
 
   async togglePlay(playing: boolean): Promise<void> {

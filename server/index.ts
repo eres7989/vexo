@@ -14,6 +14,7 @@ import {
 } from './netGuard.js';
 import {
   getYTMusicTrending,
+  isYtStreamDegraded,
   prefetchYTMusicStream,
   proxyYTAudioStream,
   proxyYTVideoStream,
@@ -297,17 +298,29 @@ async function buildDiscoverTracks(q: string): Promise<unknown[]> {
     ? (rawAudiusTracks as any[]).filter(isTrendingTrackAllowed)
     : (rawAudiusTracks as unknown[]);
 
+  const preferSaavnFirst = isYtStreamDegraded();
   const combined = q
-    ? [...ytTracks, ...saavnTracks, ...audius]
-    : [
-        ...spotifyBackfill.slice(0, 4),
-        ...ytTracks.slice(0, 4),
-        ...saavnTracks.slice(0, 4),
-        ...spotifyBackfill.slice(4),
-        ...ytTracks.slice(4),
-        ...saavnTracks.slice(4),
-        ...audius,
-      ];
+    ? preferSaavnFirst
+      ? [...saavnTracks, ...ytTracks, ...audius]
+      : [...ytTracks, ...saavnTracks, ...audius]
+    : preferSaavnFirst
+      ? [
+          ...spotifyBackfill.slice(0, 6),
+          ...saavnTracks.slice(0, 6),
+          ...spotifyBackfill.slice(6),
+          ...saavnTracks.slice(6),
+          ...ytTracks,
+          ...audius,
+        ]
+      : [
+          ...spotifyBackfill.slice(0, 4),
+          ...ytTracks.slice(0, 4),
+          ...saavnTracks.slice(0, 4),
+          ...spotifyBackfill.slice(4),
+          ...ytTracks.slice(4),
+          ...saavnTracks.slice(4),
+          ...audius,
+        ];
 
   const seen = new Set<string>();
   const deduped = combined.filter((t: any) => {
@@ -332,6 +345,7 @@ function refreshDiscoverCache(q = '') {
 // Sequential warmup to prevent cold-start RAM spike
 async function warmCatalogsSequentially() {
   await new Promise(r => setTimeout(r, 1500));
+  await prefetchYTMusicStream('OsfAnsMY21M').catch(() => false);
   refreshDiscoverCache();
   await new Promise(r => setTimeout(r, 2000));
   void getWatchHubFeed().catch(() => {});

@@ -120,6 +120,98 @@ async function resolveSaavnCdnUrl(enc: string): Promise<string | null> {
   return cleanUrl;
 }
 
+export async function findBestSaavnFallbackEnc(
+  rawTitle: string,
+  rawArtist: string
+): Promise<string | null> {
+  const stripNoise = (s: string) =>
+    String(s || '')
+      .replace(/\([^)]*\)|\[[^\]]*\]/g, ' ')
+      .replace(/\s*-\s*topic$/i, '')
+      .replace(
+        /\s*[-–—]\s*(?:official(?:\s+(?:music|lyric|audio|video))?.*|hq\s*audio.*|full\s*song.*|audio.*|video.*)$/i,
+        ' '
+      )
+      .replace(/\s+/g, ' ')
+      .trim();
+
+  const cleanTitle = stripNoise(rawTitle);
+  const cleanArtist = stripNoise(rawArtist);
+  if (!cleanTitle) return null;
+
+  const queries = [
+    cleanArtist && !cleanTitle.toLowerCase().includes(cleanArtist.toLowerCase())
+      ? `${cleanTitle} ${cleanArtist}`
+      : cleanTitle,
+    cleanTitle,
+  ];
+
+  const seenQueries = new Set<string>();
+  let candidates: ReturnType<typeof mapResults> = [];
+  for (const q of queries) {
+    const key = q.toLowerCase();
+    if (!q || seenQueries.has(key)) continue;
+    seenQueries.add(key);
+    try {
+      const hits = await searchJioSaavn(q, false);
+      if (hits.length > 0) {
+        candidates = hits;
+        break;
+      }
+    } catch {
+      // try next query
+    }
+  }
+
+  if (candidates.length === 0) return null;
+
+  const reqTitleLow = cleanTitle.toLowerCase();
+  const reqArtistLow = cleanArtist.toLowerCase();
+  const penalties = ['live from', 'live at', 'karaoke', 'remix', 'cover', 'slowed', 'reverb', 'sped up', 'instrumental', '8d'];
+
+  let bestEnc: string | null = null;
+  let bestScore = -1e9;
+
+  for (let i = 0; i < candidates.length; i++) {
+    const item = candidates[i];
+    const tLow = String(item.title || '').toLowerCase();
+    const aLow = String(item.artist || '').toLowerCase();
+    const albLow = String(item.album || '').toLowerCase();
+    const meta = `${tLow} ${albLow}`;
+
+    let score = Math.max(0, 15 - i);
+    if (tLow === reqTitleLow) score += 50;
+    else if (tLow.includes(reqTitleLow) || reqTitleLow.includes(tLow)) score += 25;
+
+    if (reqArtistLow && (aLow.includes(reqArtistLow) || reqArtistLow.includes(aLow))) {
+      score += 30;
+    }
+
+    for (const p of penalties) {
+      if (meta.includes(p) && !reqTitleLow.includes(p)) {
+        score -= 45;
+      }
+    }
+
+    if (Number(item.duration || 0) > 600) score -= 80;
+
+    try {
+      const qIdx = item.audioUrl.indexOf('?');
+      if (qIdx >= 0) {
+        const enc = new URLSearchParams(item.audioUrl.slice(qIdx + 1)).get('enc');
+        if (enc && score > bestScore) {
+          bestScore = score;
+          bestEnc = enc;
+        }
+      }
+    } catch {
+      // ignore malformed URL
+    }
+  }
+
+  return bestEnc;
+}
+
 export async function proxySaavnStream(req: Request, res: Response, enc: string): Promise<void> {
   if (!enc) {
     res.status(400).json({ error: 'Missing encrypted media token' });
@@ -173,7 +265,8 @@ export async function proxySaavnStream(req: Request, res: Response, enc: string)
     const contentRange = upstream.headers.get('content-range');
     if (contentRange) res.setHeader('Content-Range', contentRange);
 
-    if (!upstream.body) {
+    if (!upstream.body || req.method === 'HEAD') {
+      await upstream.body?.cancel().catch(() => {});
       res.end();
       return;
     }

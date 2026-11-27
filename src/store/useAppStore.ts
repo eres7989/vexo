@@ -833,7 +833,7 @@ export const useAppStore = create<AppState>((set, get) => {
       set({ isPlaying: false });
     }
   };
-  el.onplay = () => set({ isPlaying: true });
+  el.onplaying = () => set({ isPlaying: true });
   el.onpause = () => set({ isPlaying: false });
 
   const playTrackWithSkip = async (
@@ -868,6 +868,7 @@ export const useAppStore = create<AppState>((set, get) => {
     set({
       currentTrack: track,
       queue: finalQueue,
+      isPlaying: false,
       currentTime: 0,
       duration: track.duration || 180,
     });
@@ -967,8 +968,10 @@ export const useAppStore = create<AppState>((set, get) => {
       handleLoadSuccess();
     } catch {
       if (seq !== playRequestSeq) return;
-      // Fallback to default URL without CORS attribute so playback succeeds even on strict CDNs
+      const shouldRetryWithoutCors =
+        preferredAudioUrl !== track.audioUrl || (preferCors && !track.audioUrl.startsWith('/'));
       try {
+        if (!shouldRetryWithoutCors) throw new Error('Skip duplicate failing local request');
         await audioEngine.loadAndPlay(track.audioUrl, false);
         handleLoadSuccess();
       } catch {
@@ -980,9 +983,23 @@ export const useAppStore = create<AppState>((set, get) => {
           const start = curIdx >= 0 ? curIdx : 0;
           for (let offset = 1; offset < finalQueue.length; offset++) {
             const cand = finalQueue[(start + offset) % finalQueue.length];
-            if (cand && cand.id !== track.id && !failedTrackIds.has(cand.id)) {
+            if (
+              cand &&
+              cand.id !== track.id &&
+              !failedTrackIds.has(cand.id) &&
+              (track.source !== 'ytmusic' || cand.source !== 'ytmusic')
+            ) {
               nextCandidate = cand;
               break;
+            }
+          }
+          if (!nextCandidate) {
+            for (let offset = 1; offset < finalQueue.length; offset++) {
+              const cand = finalQueue[(start + offset) % finalQueue.length];
+              if (cand && cand.id !== track.id && !failedTrackIds.has(cand.id)) {
+                nextCandidate = cand;
+                break;
+              }
             }
           }
         }

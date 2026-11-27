@@ -113,6 +113,8 @@ export const MusicVideoStage: React.FC<MusicVideoStageProps> = ({
       ? resolvedVideo?.streamUrl || ''
       : directStreamUrl || resolvedVideo?.streamUrl || '';
   const activeEmbedUrl = resolvedVideo?.embedUrl || '';
+  const effectiveVideoMode: 'stream' | 'embed' =
+    !activeStreamUrl && activeEmbedUrl ? 'embed' : videoFallbackMode;
   const embedUrlWithOrigin =
     activeEmbedUrl.startsWith('https://www.youtube.com/embed/') &&
     !activeEmbedUrl.includes('origin=') &&
@@ -158,13 +160,13 @@ export const MusicVideoStage: React.FC<MusicVideoStageProps> = ({
 
   // Sync play/pause on YouTube iframe fallback via enablejsapi command postMessage
   useEffect(() => {
-    if (!isVideoMode || videoFallbackMode !== 'embed' || !activeEmbedUrl) return;
+    if (!isVideoMode || effectiveVideoMode !== 'embed' || !activeEmbedUrl) return;
     syncEmbedPlayback(isPlaying);
-  }, [isPlaying, isVideoMode, videoFallbackMode, activeEmbedUrl, syncEmbedPlayback]);
+  }, [isPlaying, isVideoMode, effectiveVideoMode, activeEmbedUrl, syncEmbedPlayback]);
 
   // Sync YouTube embed fallback on audio seeked events or large (> 1.8s) time jumps
   useEffect(() => {
-    if (!isVideoMode || videoFallbackMode !== 'embed' || !activeEmbedUrl) return;
+    if (!isVideoMode || effectiveVideoMode !== 'embed' || !activeEmbedUrl) return;
     const el = audioEngine.getElement();
 
     const handleAudioSeeked = () => {
@@ -177,22 +179,22 @@ export const MusicVideoStage: React.FC<MusicVideoStageProps> = ({
     return () => {
       el.removeEventListener('seeked', handleAudioSeeked);
     };
-  }, [isVideoMode, videoFallbackMode, activeEmbedUrl, syncEmbedSeek]);
+  }, [isVideoMode, effectiveVideoMode, activeEmbedUrl, syncEmbedSeek]);
 
   useEffect(() => {
-    if (!isVideoMode || videoFallbackMode !== 'embed' || !activeEmbedUrl) return;
+    if (!isVideoMode || effectiveVideoMode !== 'embed' || !activeEmbedUrl) return;
     const el = audioEngine.getElement();
     const target = Math.max(0, Number.isFinite(el.currentTime) ? el.currentTime : currentTime);
     if (Math.abs(target - lastEmbedSyncRef.current) > 1.8) {
       syncEmbedSeek(target);
     }
     lastEmbedSyncRef.current = target;
-  }, [currentTime, isVideoMode, videoFallbackMode, activeEmbedUrl, syncEmbedSeek]);
+  }, [currentTime, isVideoMode, effectiveVideoMode, activeEmbedUrl, syncEmbedSeek]);
 
   // Sync play/pause state with audio playback
   useEffect(() => {
     const video = videoRef.current;
-    if (!isVideoMode || videoFallbackMode !== 'stream' || !activeStreamUrl || !video) {
+    if (!isVideoMode || effectiveVideoMode !== 'stream' || !activeStreamUrl || !video) {
       return;
     }
 
@@ -202,13 +204,13 @@ export const MusicVideoStage: React.FC<MusicVideoStageProps> = ({
       video.playbackRate = 1.0;
       video.pause();
     }
-  }, [isPlaying, visualMode, videoFallbackMode, activeStreamUrl]);
+  }, [isPlaying, visualMode, effectiveVideoMode, activeStreamUrl]);
 
   // Smooth 120ms phase-lock loop against live audioEngine time (eliminates keyframe seek jitter & drift)
   useEffect(() => {
     isSeekingRef.current = false;
     const video = videoRef.current;
-    if (!isVideoMode || videoFallbackMode !== 'stream' || !activeStreamUrl || !video) {
+    if (!isVideoMode || effectiveVideoMode !== 'stream' || !activeStreamUrl || !video) {
       return;
     }
 
@@ -308,8 +310,8 @@ export const MusicVideoStage: React.FC<MusicVideoStageProps> = ({
     isVideoMode &&
     (isLoadingVideo ||
       (!activeStreamUrl && !activeEmbedUrl) ||
-      (videoFallbackMode === 'stream' && activeStreamUrl && !videoFrameReady) ||
-      (videoFallbackMode === 'embed' && !activeEmbedUrl));
+      (effectiveVideoMode === 'stream' && activeStreamUrl && !videoFrameReady) ||
+      (effectiveVideoMode === 'embed' && !activeEmbedUrl));
 
   const noVideoFound = isVideoMode && !isLoadingVideo && !activeStreamUrl && !activeEmbedUrl;
 
@@ -342,7 +344,7 @@ export const MusicVideoStage: React.FC<MusicVideoStageProps> = ({
       )}
 
       {/* Official / Lyrics Music Video Stream */}
-      {isVideoMode && videoFallbackMode === 'stream' && activeStreamUrl && (
+      {isVideoMode && effectiveVideoMode === 'stream' && activeStreamUrl && (
         <video
           key={`${visualMode}:${activeStreamUrl}`}
           ref={videoRef}
@@ -367,7 +369,7 @@ export const MusicVideoStage: React.FC<MusicVideoStageProps> = ({
       )}
 
       {/* Clean Muted YouTube Embed Fallback */}
-      {isVideoMode && videoFallbackMode === 'embed' && embedUrlWithOrigin && (
+      {isVideoMode && effectiveVideoMode === 'embed' && embedUrlWithOrigin && (
         <iframe
           ref={iframeRef}
           key={`${visualMode}:${embedUrlWithOrigin}`}
