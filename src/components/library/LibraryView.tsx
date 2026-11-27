@@ -4,6 +4,7 @@ import {
   ChevronDown,
   ChevronUp,
   Clock,
+  Cloud,
   Download,
   ExternalLink,
   Film,
@@ -330,6 +331,9 @@ export const LibraryView: React.FC = () => {
     setGlassFinish,
     setSeekBarStyle,
     setVisualizerStyle,
+    cloudUser,
+    cloudSyncing,
+    syncCloudNow,
   } = useAppStore();
 
   const [activeSection, setActiveSection] = useState<LibrarySection>('overview');
@@ -1109,6 +1113,21 @@ export const LibraryView: React.FC = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => (cloudUser ? void syncCloudNow() : setSettingsOpen(true))}
+            className="liquid-pill px-3.5 py-2 text-xs font-semibold text-white flex items-center gap-1.5 hover:bg-white/20 transition cursor-pointer"
+          >
+            <Cloud className={`w-3.5 h-3.5 ${cloudUser ? 'text-emerald-400' : 'text-white/70'} ${cloudSyncing ? 'animate-pulse' : ''}`} />
+            <span>
+              {cloudUser
+                ? cloudSyncing
+                  ? 'Syncing...'
+                  : 'Cloud Synced'
+                : 'Cloud Sync'}
+            </span>
+          </button>
+
           <button
             type="button"
             onClick={() => openPlaylistModal(null)}

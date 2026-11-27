@@ -22,6 +22,21 @@ import { SEED_ALBUMS, SEED_ARTISTS, SEED_GAMES, SEED_MOVIES, SEED_TRACKS } from 
 import { audioEngine } from '../audio/audioEngine';
 import { extractPaletteFromImage, hashPalette } from '../utils/colorExtract';
 import { db, type FavoriteEntry } from '../db/storage';
+import { supabase } from '../lib/supabase';
+import {
+  mergeAndSyncCloud,
+  syncDownloadDelete,
+  syncDownloadsClear,
+  syncDownloadUpsert,
+  syncFavoriteDelete,
+  syncFavoriteUpsert,
+  syncHistoryClear,
+  syncHistoryDelete,
+  syncHistoryUpsert,
+  syncPlaylistDelete,
+  syncPlaylistUpsert,
+  syncPreferencesUpsert,
+} from '../db/cloudSync';
 
 interface AppState {
   activeTab: AppTab;
@@ -84,6 +99,20 @@ interface AppState {
   localTracks: Track[];
   localVideos: CinemaItem[];
   localRoms: GameItem[];
+
+  // Cloud Sync (Supabase)
+  cloudUser: { id: string; email: string } | null;
+  cloudSyncing: boolean;
+  cloudLastSyncedAt: number | null;
+  cloudError: string | null;
+  initCloudAuth: () => Promise<void>;
+  signInWithCloud: (email: string, password: string) => Promise<{ ok: boolean; error?: string }>;
+  signUpWithCloud: (
+    email: string,
+    password: string
+  ) => Promise<{ ok: boolean; needsEmailConfirm?: boolean; error?: string }>;
+  signOutCloud: () => Promise<void>;
+  syncCloudNow: () => Promise<void>;
 
   // Actions
   setTab: (tab: AppTab) => void;
@@ -550,6 +579,27 @@ export const useAppStore = create<AppState>((set, get) => {
   let isLoadingNewTrack = false;
   let isTogglingPlay = false;
   let lastManualToggleAt = 0;
+  let cloudAuthInitialized = false;
+
+  const persistCurrentPreferencesToCloud = () => {
+    const now = Date.now();
+    safeStorageSet('sq_prefs_updated_at', String(now));
+    const s = get();
+    if (!s.cloudUser) return;
+    void syncPreferencesUpsert({
+      profileName: s.profileName,
+      glassFinish: s.glassFinish,
+      seekBarStyle: s.seekBarStyle,
+      visualizerStyle: s.visualizerStyle,
+      lyricStyle: s.lyricStyle,
+      edgeGlowEnabled: s.edgeGlowEnabled,
+      startupTab: s.startupTab,
+      normalizeVolume: s.normalizeVolume,
+      audioQuality: s.audioQuality,
+      verifiedTorrentsOnly: s.verifiedTorrentsOnly,
+      updatedAt: now,
+    });
+  };
 
   const MAX_FAILED_TRACK_IDS = 200;
   const markTrackFailed = (id: string) => {
@@ -1103,6 +1153,163 @@ export const useAppStore = create<AppState>((set, get) => {
     localVideos: [],
     localRoms: [],
 
+    cloudUser: null,
+    cloudSyncing: false,
+    cloudLastSyncedAt: null,
+    cloudError: null,
+
+    initCloudAuth: async () => {
+      if (cloudAuthInitialized) return;
+      cloudAuthInitialized = true;
+      try {
+        const { data } = await supabase.auth.getSession();
+        const user = data.session?.user;
+        if (user) {
+          set({ cloudUser: { id: user.id, email: user.email || 'Account' } });
+          void get().syncCloudNow();
+        }
+        supabase.auth.onAuthStateChange((event, session) => {
+          const nextUser = session?.user
+            ? { id: session.user.id, email: session.user.email || 'Account' }
+            : null;
+          set({ cloudUser: nextUser, cloudError: null });
+          if (nextUser && (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED')) {
+            void get().syncCloudNow();
+          }
+        });
+      } catch {
+        // non-fatal if offline
+      }
+    },
+
+    signInWithCloud: async (email, password) => {
+      set({ cloudError: null });
+      try {
+        const { data, error } = await supabase.auth.signInWithPassword({
+          email: email.trim(),
+          password,
+        });
+        if (error) {
+          set({ cloudError: error.message });
+          return { ok: false, error: error.message };
+        }
+        if (data.user) {
+          set({ cloudUser: { id: data.user.id, email: data.user.email || email.trim() } });
+          await get().syncCloudNow();
+        }
+        return { ok: true };
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Sign-in failed.';
+        set({ cloudError: msg });
+        return { ok: false, error: msg };
+      }
+    },
+
+    signUpWithCloud: async (email, password) => {
+      set({ cloudError: null });
+      try {
+        const { data, error } = await supabase.auth.signUp({
+          email: email.trim(),
+          password,
+        });
+        if (error) {
+          set({ cloudError: error.message });
+          return { ok: false, error: error.message };
+        }
+        if (data.session?.user) {
+          set({
+            cloudUser: { id: data.session.user.id, email: data.session.user.email || email.trim() },
+          });
+          await get().syncCloudNow();
+          return { ok: true, needsEmailConfirm: false };
+        }
+        return { ok: true, needsEmailConfirm: true };
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Sign-up failed.';
+        set({ cloudError: msg });
+        return { ok: false, error: msg };
+      }
+    },
+
+    signOutCloud: async () => {
+      try {
+        await supabase.auth.signOut();
+      } catch {
+        // ignore network errors on sign out
+      }
+      set({ cloudUser: null, cloudError: null });
+    },
+
+    syncCloudNow: async () => {
+      const user = get().cloudUser;
+      if (!user || get().cloudSyncing) return;
+      set({ cloudSyncing: true, cloudError: null });
+      try {
+        const state = get();
+        const prefsUpdatedAt = Number(safeStorageGet('sq_prefs_updated_at') || '0') || 0;
+        const merged = await mergeAndSyncCloud(user.id, {
+          playlists: state.userPlaylists,
+          favorites: state.favoritesList,
+          history: state.historyEntries,
+          downloads: state.downloadEntries,
+          preferences: {
+            profileName: state.profileName,
+            glassFinish: state.glassFinish,
+            seekBarStyle: state.seekBarStyle,
+            visualizerStyle: state.visualizerStyle,
+            lyricStyle: state.lyricStyle,
+            edgeGlowEnabled: state.edgeGlowEnabled,
+            startupTab: state.startupTab,
+            normalizeVolume: state.normalizeVolume,
+            audioQuality: state.audioQuality,
+            verifiedTorrentsOnly: state.verifiedTorrentsOnly,
+            updatedAt: prefsUpdatedAt,
+          },
+        });
+
+        const prefs = merged.preferences;
+        safeStorageSet('sq_finish', prefs.glassFinish);
+        safeStorageSet('sq_seek', prefs.seekBarStyle);
+        safeStorageSet('sq_vis', prefs.visualizerStyle);
+        safeStorageSet('sq_lyric_style', prefs.lyricStyle);
+        safeStorageSet('sq_edge_glow', String(prefs.edgeGlowEnabled));
+        safeStorageSet('sq_startup_tab', prefs.startupTab);
+        safeStorageSet('sq_profile_name', prefs.profileName);
+        safeStorageSet('sq_normalize_vol', String(prefs.normalizeVolume));
+        safeStorageSet('sq_audio_quality', prefs.audioQuality);
+        safeStorageSet('sq_verified_only', String(prefs.verifiedTorrentsOnly));
+        if (prefs.updatedAt) {
+          safeStorageSet('sq_prefs_updated_at', String(prefs.updatedAt));
+        }
+        audioEngine.setVolume(
+          prefs.normalizeVolume ? Math.min(0.88, state.volume) : state.volume
+        );
+
+        set({
+          userPlaylists: merged.playlists,
+          favoritesList: merged.favorites,
+          favoriteIds: new Set(merged.favorites.map((f) => f.id)),
+          historyEntries: merged.history,
+          downloadEntries: merged.downloads,
+          profileName: prefs.profileName,
+          glassFinish: prefs.glassFinish,
+          seekBarStyle: prefs.seekBarStyle,
+          visualizerStyle: prefs.visualizerStyle,
+          lyricStyle: prefs.lyricStyle,
+          edgeGlowEnabled: prefs.edgeGlowEnabled,
+          startupTab: prefs.startupTab,
+          normalizeVolume: prefs.normalizeVolume,
+          audioQuality: prefs.audioQuality,
+          verifiedTorrentsOnly: prefs.verifiedTorrentsOnly,
+          cloudLastSyncedAt: Date.now(),
+        });
+      } catch (err) {
+        set({ cloudError: err instanceof Error ? err.message : 'Cloud sync failed.' });
+      } finally {
+        set({ cloudSyncing: false });
+      }
+    },
+
     setTab: (tab) => set({ activeTab: tab, selectedAlbum: null, selectedArtist: null }),
     setSearchOpen: (open) => set({ searchOpen: open }),
     setSettingsOpen: (open) => set({ settingsOpen: open }),
@@ -1114,56 +1321,66 @@ export const useAppStore = create<AppState>((set, get) => {
       if (VALID_FINISHES.includes(finish)) {
         safeStorageSet('sq_finish', finish);
         set({ glassFinish: finish });
+        persistCurrentPreferencesToCloud();
       }
     },
     setSeekBarStyle: (style) => {
       if (VALID_SEEK_STYLES.includes(style)) {
         safeStorageSet('sq_seek', style);
         set({ seekBarStyle: style });
+        persistCurrentPreferencesToCloud();
       }
     },
     setVisualizerStyle: (style) => {
       if (VALID_VIS_STYLES.includes(style)) {
         safeStorageSet('sq_vis', style);
         set({ visualizerStyle: style });
+        persistCurrentPreferencesToCloud();
       }
     },
     setLyricStyle: (style) => {
       if (VALID_LYRIC_STYLES.includes(style)) {
         safeStorageSet('sq_lyric_style', style);
         set({ lyricStyle: style });
+        persistCurrentPreferencesToCloud();
       }
     },
     setEdgeGlowEnabled: (enabled) => {
       safeStorageSet('sq_edge_glow', String(enabled));
       set({ edgeGlowEnabled: enabled });
+      persistCurrentPreferencesToCloud();
     },
     setStartupTab: (tab) => {
       if (VALID_TABS.includes(tab)) {
         safeStorageSet('sq_startup_tab', tab);
         set({ startupTab: tab });
+        persistCurrentPreferencesToCloud();
       }
     },
     setProfileName: (name) => {
       const cleaned = name.trim().slice(0, 40) || 'SQUARE Studio';
       safeStorageSet('sq_profile_name', cleaned);
       set({ profileName: cleaned });
+      persistCurrentPreferencesToCloud();
     },
     setNormalizeVolume: (enabled) => {
       safeStorageSet('sq_normalize_vol', String(enabled));
       const vol = get().volume;
       audioEngine.setVolume(enabled ? Math.min(0.88, vol) : vol);
       set({ normalizeVolume: enabled });
+      persistCurrentPreferencesToCloud();
     },
     setAudioQuality: (quality) => {
       if (VALID_QUALITIES.includes(quality)) {
         safeStorageSet('sq_audio_quality', quality);
         set({ audioQuality: quality });
+        persistCurrentPreferencesToCloud();
       }
     },
     setVerifiedTorrentsOnly: (enabled) => {
       safeStorageSet('sq_verified_only', String(enabled));
       set({ verifiedTorrentsOnly: enabled });
+      persistCurrentPreferencesToCloud();
     },
     resetPreferences: () => {
       safeStorageSet('sq_finish', 'clear');
@@ -1172,6 +1389,7 @@ export const useAppStore = create<AppState>((set, get) => {
       safeStorageSet('sq_lyric_style', 'kinetic');
       safeStorageSet('sq_edge_glow', 'true');
       safeStorageSet('sq_startup_tab', 'music');
+      safeStorageSet('sq_profile_name', 'SQUARE Studio');
       safeStorageSet('sq_normalize_vol', 'true');
       safeStorageSet('sq_audio_quality', '320k');
       safeStorageSet('sq_verified_only', 'false');
@@ -1183,10 +1401,12 @@ export const useAppStore = create<AppState>((set, get) => {
         lyricStyle: 'kinetic',
         edgeGlowEnabled: true,
         startupTab: 'music',
+        profileName: 'SQUARE Studio',
         normalizeVolume: true,
         audioQuality: '320k',
         verifiedTorrentsOnly: false,
       });
+      persistCurrentPreferencesToCloud();
     },
 
     playTrack: async (track, list) => {
@@ -1466,6 +1686,7 @@ export const useAppStore = create<AppState>((set, get) => {
         } catch {
           // ignore db error
         }
+        void syncFavoriteDelete(item.id);
       } else {
         const entry: FavoriteEntry = { id: item.id, kind, item, addedAt: Date.now() };
         next.add(item.id);
@@ -1478,6 +1699,7 @@ export const useAppStore = create<AppState>((set, get) => {
         } catch {
           // ignore db error
         }
+        void syncFavoriteUpsert(entry);
       }
     },
 
@@ -1493,6 +1715,7 @@ export const useAppStore = create<AppState>((set, get) => {
       } catch {
         // ignore db error
       }
+      void syncHistoryUpsert(nextEntry);
     },
 
     removeHistoryItem: async (id) => {
@@ -1504,6 +1727,7 @@ export const useAppStore = create<AppState>((set, get) => {
       } catch {
         // ignore db error
       }
+      void syncHistoryDelete(id);
     },
 
     clearHistory: async () => {
@@ -1513,6 +1737,7 @@ export const useAppStore = create<AppState>((set, get) => {
       } catch {
         // ignore db error
       }
+      void syncHistoryClear();
     },
 
     recordDownload: async (entry) => {
@@ -1529,6 +1754,7 @@ export const useAppStore = create<AppState>((set, get) => {
       } catch {
         // ignore db error
       }
+      void syncDownloadUpsert(fullEntry);
     },
 
     removeDownloadEntry: async (id) => {
@@ -1540,6 +1766,7 @@ export const useAppStore = create<AppState>((set, get) => {
       } catch {
         // ignore db error
       }
+      void syncDownloadDelete(id);
     },
 
     clearDownloads: async () => {
@@ -1549,6 +1776,7 @@ export const useAppStore = create<AppState>((set, get) => {
       } catch {
         // ignore db error
       }
+      void syncDownloadsClear();
     },
 
     importLibraryBackup: async (payload) => {
@@ -1721,6 +1949,10 @@ export const useAppStore = create<AppState>((set, get) => {
         });
       }
 
+      if (get().cloudUser) {
+        void get().syncCloudNow();
+      }
+
       return {
         importedPlaylists: validPlaylists.length,
         importedFavorites: validFavorites.length,
@@ -1761,6 +1993,7 @@ export const useAppStore = create<AppState>((set, get) => {
       set((s) => ({
         userPlaylists: [playlist, ...s.userPlaylists],
       }));
+      void syncPlaylistUpsert(playlist);
       return playlist;
     },
 
@@ -1781,6 +2014,7 @@ export const useAppStore = create<AppState>((set, get) => {
       } catch {
         // ignore db error
       }
+      void syncPlaylistUpsert(updated);
     },
 
     deletePlaylist: async (playlistId) => {
@@ -1793,6 +2027,7 @@ export const useAppStore = create<AppState>((set, get) => {
       } catch {
         // ignore db error
       }
+      void syncPlaylistDelete(playlistId);
     },
 
     addTrackToPlaylist: async (playlistId, track) => {
@@ -1814,6 +2049,7 @@ export const useAppStore = create<AppState>((set, get) => {
       } catch {
         // ignore db error
       }
+      void syncPlaylistUpsert(updated);
     },
 
     removeTrackFromPlaylist: async (playlistId, trackId) => {
@@ -1835,6 +2071,7 @@ export const useAppStore = create<AppState>((set, get) => {
       } catch {
         // ignore db error
       }
+      void syncPlaylistUpsert(updated);
     },
 
     selectUserPlaylist: (playlistId) => set({ activeUserPlaylistId: playlistId }),
@@ -1862,6 +2099,8 @@ export const useAppStore = create<AppState>((set, get) => {
       } catch {
         // ignore db error
       }
+
+      void get().initCloudAuth();
 
       // Fetch live free catalogs in parallel
       Promise.allSettled([

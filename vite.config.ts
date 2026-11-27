@@ -21,6 +21,7 @@ export default defineConfig({
           'vendor-react': ['react', 'react-dom'],
           'vendor-motion': ['framer-motion'],
           'vendor-hls': ['hls.js'],
+          'vendor-supabase': ['@supabase/supabase-js'],
           'vendor-data': ['zustand', 'dexie', 'lucide-react'],
         },
       },

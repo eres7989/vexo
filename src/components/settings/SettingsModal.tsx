@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
+  Cloud,
+  CloudOff,
   Disc3,
   Film,
   FolderSearch,
@@ -9,9 +11,11 @@ import {
   Library,
   ListMusic,
   Loader2,
+  LogOut,
   Music2,
   Pause,
   Play,
+  RefreshCw,
   RotateCcw,
   Search,
   ShieldCheck,
@@ -178,6 +182,14 @@ export const SettingsModal: React.FC = () => {
     localTracks,
     localVideos,
     localRoms,
+    cloudUser,
+    cloudSyncing,
+    cloudLastSyncedAt,
+    cloudError,
+    signInWithCloud,
+    signUpWithCloud,
+    signOutCloud,
+    syncCloudNow,
   } = useAppStore();
 
   const [activeCategory, setActiveCategory] = useState<SettingsCategory>('system');
@@ -185,6 +197,13 @@ export const SettingsModal: React.FC = () => {
   const [draftProfileName, setDraftProfileName] = useState(profileName);
   const [profileSavedFlash, setProfileSavedFlash] = useState(false);
   const [resetFlash, setResetFlash] = useState(false);
+
+  // Supabase cloud sync form state
+  const [authMode, setAuthMode] = useState<'signin' | 'signup'>('signin');
+  const [authEmail, setAuthEmail] = useState('');
+  const [authPassword, setAuthPassword] = useState('');
+  const [authBusy, setAuthBusy] = useState(false);
+  const [authNotice, setAuthNotice] = useState<{ ok: boolean; msg: string } | null>(null);
 
   // Local folder scan state
   const [scanDir, setScanDir] = useState('');
@@ -237,6 +256,40 @@ export const SettingsModal: React.FC = () => {
     resetTimerRef.current = window.setTimeout(() => setResetFlash(false), 2000);
   };
 
+  const handleCloudAuthSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const email = authEmail.trim();
+    if (!email || authPassword.length < 6) {
+      setAuthNotice({ ok: false, msg: 'Enter a valid email and a password of at least 6 characters.' });
+      return;
+    }
+    setAuthBusy(true);
+    setAuthNotice(null);
+    if (authMode === 'signin') {
+      const res = await signInWithCloud(email, authPassword);
+      if (res.ok) {
+        setAuthPassword('');
+        setAuthNotice({ ok: true, msg: 'Signed in & synced with Supabase.' });
+      } else {
+        setAuthNotice({ ok: false, msg: res.error || 'Could not sign in.' });
+      }
+    } else {
+      const res = await signUpWithCloud(email, authPassword);
+      if (res.ok) {
+        setAuthPassword('');
+        setAuthNotice({
+          ok: true,
+          msg: res.needsEmailConfirm
+            ? 'Account created! Check your inbox to confirm your email, then sign in.'
+            : 'Account created & synced with Supabase.',
+        });
+      } else {
+        setAuthNotice({ ok: false, msg: res.error || 'Could not create account.' });
+      }
+    }
+    setAuthBusy(false);
+  };
+
   const handleScanLocalFolders = async () => {
     setIsScanning(true);
     setScanStatus(null);
@@ -264,6 +317,140 @@ export const SettingsModal: React.FC = () => {
   const descriptors: SettingDescriptor[] = useMemo(
     () => [
       // SYSTEM & SETTINGS
+      {
+        id: 'cloud-sync',
+        category: 'system',
+        categoryLabel: 'System & Settings',
+        title: 'Cloud Sync & Account (Supabase)',
+        description:
+          'Sync your playlists, favorites, watch history, downloads, and preferences across devices.',
+        keywords: 'cloud sync account login signup supabase playlists history backup',
+        render: () =>
+          cloudUser ? (
+            <div className="w-full space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-emerald-500/12 border border-emerald-400/30 px-3.5 py-2.5">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Cloud className="w-4 h-4 text-emerald-400 shrink-0" />
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold text-white truncate">{cloudUser.email}</div>
+                    <div className="text-[11px] text-emerald-200/80">
+                      {cloudSyncing
+                        ? 'Syncing changes...'
+                        : cloudLastSyncedAt
+                          ? `Synced at ${new Date(cloudLastSyncedAt).toLocaleTimeString([], {
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            })}`
+                          : 'Connected'}
+                    </div>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    disabled={cloudSyncing}
+                    onClick={() => void syncCloudNow()}
+                    className="liquid-pill px-3 py-1.5 text-xs font-semibold text-white hover:bg-white/20 cursor-pointer inline-flex items-center gap-1.5 disabled:opacity-60"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 text-emerald-400 ${cloudSyncing ? 'animate-spin' : ''}`} />
+                    <span>Sync Now</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void signOutCloud();
+                      setAuthNotice(null);
+                    }}
+                    className="liquid-pill px-3 py-1.5 text-xs font-semibold text-white/85 hover:bg-rose-500/20 hover:text-rose-200 cursor-pointer inline-flex items-center gap-1.5"
+                  >
+                    <LogOut className="w-3.5 h-3.5" />
+                    <span>Sign Out</span>
+                  </button>
+                </div>
+              </div>
+              {cloudError && <p className="text-[11px] font-medium text-rose-300">{cloudError}</p>}
+            </div>
+          ) : (
+            <form onSubmit={(e) => void handleCloudAuthSubmit(e)} className="w-full space-y-2.5">
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAuthMode('signin');
+                    setAuthNotice(null);
+                  }}
+                  className={`px-3 py-1 rounded-full text-xs font-semibold border cursor-pointer transition ${
+                    authMode === 'signin'
+                      ? 'bg-[#10b981] text-black border-emerald-300'
+                      : 'bg-white/8 text-white/75 border-white/15 hover:text-white'
+                  }`}
+                >
+                  Sign In
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAuthMode('signup');
+                    setAuthNotice(null);
+                  }}
+                  className={`px-3 py-1 rounded-full text-xs font-semibold border cursor-pointer transition ${
+                    authMode === 'signup'
+                      ? 'bg-[#10b981] text-black border-emerald-300'
+                      : 'bg-white/8 text-white/75 border-white/15 hover:text-white'
+                  }`}
+                >
+                  Create Account
+                </button>
+                <span className="ml-auto inline-flex items-center gap-1 text-[11px] text-white/50">
+                  <CloudOff className="w-3 h-3" />
+                  <span>Local only</span>
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  type="email"
+                  required
+                  value={authEmail}
+                  onChange={(e) => setAuthEmail(e.target.value)}
+                  placeholder="Email address"
+                  aria-label="Cloud sync email"
+                  className="flex-1 min-w-[170px] bg-[#141418] text-white placeholder:text-white/35 border border-white/20 rounded-full px-4 py-2 text-xs outline-none focus:border-emerald-400"
+                />
+                <input
+                  type="password"
+                  required
+                  minLength={6}
+                  value={authPassword}
+                  onChange={(e) => setAuthPassword(e.target.value)}
+                  placeholder="Password (6+ chars)"
+                  aria-label="Cloud sync password"
+                  className="flex-1 min-w-[150px] bg-[#141418] text-white placeholder:text-white/35 border border-white/20 rounded-full px-4 py-2 text-xs outline-none focus:border-emerald-400"
+                />
+                <button
+                  type="submit"
+                  disabled={authBusy}
+                  className="px-4 py-2 rounded-full text-xs font-bold bg-[#10b981] text-black hover:bg-emerald-400 transition-colors cursor-pointer inline-flex items-center gap-1.5 disabled:opacity-60"
+                >
+                  {authBusy ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Cloud className="w-3.5 h-3.5" />
+                  )}
+                  <span>{authMode === 'signin' ? 'Sign In & Sync' : 'Create & Sync'}</span>
+                </button>
+              </div>
+              {(authNotice || cloudError) && (
+                <p
+                  className={`text-[11px] font-medium ${
+                    authNotice?.ok ? 'text-emerald-300' : 'text-rose-300'
+                  }`}
+                >
+                  {authNotice?.msg || cloudError}
+                </p>
+              )}
+            </form>
+          ),
+      },
       {
         id: 'profile-name',
         category: 'system',
@@ -655,6 +842,15 @@ export const SettingsModal: React.FC = () => {
       isScanning,
       scanStatus,
       localTotalCount,
+      cloudUser,
+      cloudSyncing,
+      cloudLastSyncedAt,
+      cloudError,
+      authMode,
+      authEmail,
+      authPassword,
+      authBusy,
+      authNotice,
       setStartupTab,
       setEdgeGlowEnabled,
       setNormalizeVolume,
@@ -1050,6 +1246,7 @@ export const SettingsModal: React.FC = () => {
             <div className="space-y-3.5 pb-4">
               {visibleDescriptors.map((item) => {
                 const isWideControl =
+                  item.id === 'cloud-sync' ||
                   item.id === 'glass-finish' ||
                   item.id === 'scan-local-media';
 
