@@ -792,7 +792,7 @@ async function fetchAsianDramasCatalog(): Promise<CinemaItem[]> {
     // non-fatal drama catalog fetch
   }
 
-  // Fallback to TVMaze top Korean/Japanese dramas when dramanice.cl is unreachable from cloud IPs
+  // Fallback to TVMaze top K-Dramas & C-Dramas when dramanice.cl is unreachable from cloud IPs
   if (items.length < 6) {
     const fallbackTitles = [
       'Crash Landing on You',
@@ -811,6 +811,14 @@ async function fetchAsianDramasCatalog(): Promise<CinemaItem[]> {
       'Vincenzo',
       'Moving',
       'Kingdom',
+      'The Untamed',
+      'Hidden Love',
+      'Love Between Fairy and Devil',
+      'Falling Into Your Smile',
+      'Lighter & Princess',
+      'Go Ahead',
+      'Meteor Garden',
+      'Joy of Life',
     ];
     const results = await Promise.allSettled(
       fallbackTitles.map((q) =>
