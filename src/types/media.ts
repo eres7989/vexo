@@ -206,7 +206,7 @@ export interface MangaItem {
   status?: string;
   description: string;
   latestChapter?: string;
-  source: 'mangapill' | 'mangadex';
+  source: 'weebcentral' | 'mangapill' | 'mangakatana' | 'webtoonclub' | 'mangadex';
   chapters?: MangaChapter[];
 }
 

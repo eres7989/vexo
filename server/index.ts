@@ -2619,12 +2619,13 @@ app.get('/api/games/resolve', async (req, res) => {
   }
 });
 
-// ---------------- MANGA: MangaPill Primary + MangaDex Fallback + Image Proxy ----------------
+// ---------------- MANGA: WeebCentral + MangaPill + MangaKatana + WebtoonClub + MangaDex + Image Proxy ----------------
 app.get('/api/manga/catalog', async (req, res) => {
   const q = String(req.query.q || '').trim();
   const genre = String(req.query.genre || '').trim();
+  const source = String(req.query.source || '').trim();
   try {
-    const items = await getMangaCatalog(q, genre);
+    const items = await getMangaCatalog(q, genre, source);
     res.json({ items });
   } catch {
     res.status(502).json({ error: 'Failed to load manga catalog', items: [] });

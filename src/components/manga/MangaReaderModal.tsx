@@ -96,6 +96,19 @@ const MangaPageImage: React.FC<MangaPageImageProps> = ({
   );
 };
 
+const SOURCE_LABELS: Record<MangaItem['source'], string> = {
+  weebcentral: 'Weeb Central',
+  mangapill: 'MangaPill',
+  mangakatana: 'MangaKatana',
+  webtoonclub: 'WebtoonClub',
+  mangadex: 'MangaDex',
+};
+
+function formatSourceLabel(source?: MangaItem['source']): string {
+  if (!source) return '';
+  return SOURCE_LABELS[source] ?? source;
+}
+
 function formatChapterOptionLabel(chap: MangaChapter): string {
   const label = (chap.chapterLabel || '').trim();
   const title = (chap.title || '').trim();
@@ -225,9 +238,9 @@ export const MangaReaderModal: React.FC = () => {
     };
   }, [activeManga, activeMangaChapterId, detailRetryTick]);
 
-  // Fetch pages whenever selectedChapterId changes
+  // Fetch pages whenever selectedChapterId belongs to activeManga
   useEffect(() => {
-    if (!activeManga || !selectedChapterId) {
+    if (!activeManga || !selectedChapterId || mangaDetail?.id !== activeManga.id) {
       setPages([]);
       setPagesLoading(false);
       return;
@@ -268,7 +281,7 @@ export const MangaReaderModal: React.FC = () => {
       active = false;
       controller.abort();
     };
-  }, [activeManga, selectedChapterId, pagesRetryTick, scrollToTop]);
+  }, [activeManga, mangaDetail?.id, selectedChapterId, pagesRetryTick, scrollToTop]);
 
   // Preload next 3 page images in Single Page mode
   useEffect(() => {
@@ -401,6 +414,7 @@ export const MangaReaderModal: React.FC = () => {
   }
 
   const displayManga = mangaDetail ?? activeManga;
+  const sourceLabel = formatSourceLabel(displayManga.source);
   const maxContentWidth = Math.round(BASE_READER_WIDTH_PX * (zoomPercent / 100));
   const activeChapterDisplay =
     activeChapter?.chapterLabel || chapterTitle || (selectedChapterId ? 'Reading' : 'Chapters');
@@ -435,9 +449,20 @@ export const MangaReaderModal: React.FC = () => {
             </button>
 
             <div className="min-w-0 flex-1 max-w-md">
-              <h1 className="text-sm sm:text-base font-bold text-white truncate">
-                {displayManga.title}
-              </h1>
+              <div className="flex items-center gap-2 min-w-0">
+                <h1 className="text-sm sm:text-base font-bold text-white truncate">
+                  {displayManga.title}
+                </h1>
+                {sourceLabel && (
+                  <span
+                    title={`Source: ${sourceLabel}`}
+                    aria-label={`Source: ${sourceLabel}`}
+                    className="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full bg-white/10 border border-white/15 text-[10px] font-semibold tracking-wide text-white/80 shrink-0"
+                  >
+                    {sourceLabel}
+                  </span>
+                )}
+              </div>
               <div className="flex items-center gap-2 mt-0.5">
                 {chapters.length > 0 ? (
                   <select
@@ -624,7 +649,7 @@ export const MangaReaderModal: React.FC = () => {
             <Loader2 className="w-8 h-8 animate-spin mx-auto text-white/85" />
             <p className="text-sm font-semibold text-white/90">Loading chapters...</p>
           </div>
-        ) : chaptersError && chapters.length === 0 ? (
+        ) : chaptersError && chapters.length === 0 && !selectedChapterId ? (
           <div className="max-w-md mx-auto mt-16 liquid-glass rounded-3xl p-8 text-center space-y-4">
             <p className="text-sm font-semibold text-white/90">{chaptersError}</p>
             <div className="flex items-center justify-center gap-2">
@@ -664,7 +689,7 @@ export const MangaReaderModal: React.FC = () => {
               Retry Chapter
             </button>
           </div>
-        ) : chapters.length === 0 ? (
+        ) : chapters.length === 0 && !selectedChapterId ? (
           <div className="max-w-md mx-auto mt-16 liquid-glass rounded-3xl p-8 text-center space-y-4">
             <p className="text-sm font-semibold text-white/85">
               No chapters are available for this manga yet.
