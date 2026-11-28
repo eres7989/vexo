@@ -2407,9 +2407,10 @@ app.get('/api/anime/proxy-sources', async (req, res) => {
 
 // ---------------- GAMES: Multi-Source Games Aggregator + FreeToGame Fallback ----------------
 const GAME_SOURCE_PREFIXES: Record<string, string> = {
-  quenq: 'quenq-',
+  gamemonetize: 'gm-',
   crazygames: 'cg-',
   foundplay: 'fp-',
+  quenq: 'quenq-',
   playinthebrowser: 'pitb-',
 };
 
@@ -2535,7 +2536,7 @@ async function checkGameUrlFrameable(embedUrl: string): Promise<boolean> {
       { method: 'HEAD', headers: probeHeaders, signal: AbortSignal.timeout(4500) },
       3
     );
-    if (resp.status === 405 || resp.status === 501) {
+    if (resp.status === 403 || resp.status === 405 || resp.status === 501) {
       await resp.body?.cancel().catch(() => {});
       resp = await fetchWithSafeRedirects(
         safeUrl.toString(),
@@ -2543,7 +2544,11 @@ async function checkGameUrlFrameable(embedUrl: string): Promise<boolean> {
         3
       );
     }
-    frameable = !isBlockedFrameHeaders(resp.headers);
+    frameable =
+      resp.status !== 401 &&
+      resp.status !== 403 &&
+      resp.status !== 404 &&
+      !isBlockedFrameHeaders(resp.headers);
     await resp.body?.cancel().catch(() => {});
   } catch {
     frameable = true;
@@ -2571,7 +2576,7 @@ app.get('/api/games/resolve', async (req, res) => {
       resolved = await resolveFoundPlayEmbed(id);
     } else if (/^quenq-/i.test(id)) {
       resolved = await resolveQuenqEmbed(id);
-    } else if (/^(?:cg|pitb)-/i.test(id)) {
+    } else if (/^(?:cg|pitb|gm)-/i.test(id)) {
       const catalog = await getCombinedGamesCatalog();
       const match = catalog.find((item) => item.id.toLowerCase() === id.toLowerCase());
       if (match?.embedUrl) {
@@ -2583,6 +2588,14 @@ app.get('/api/games/resolve', async (req, res) => {
 
     if (!resolved) {
       return res.status(404).json({ error: 'Game embed not found', embedUrl: null });
+    }
+
+    if (/inxanitylabs\.com/i.test(resolved.embedUrl)) {
+      return res.json({
+        embedUrl: null,
+        externalUrl: resolved.externalUrl || resolved.embedUrl,
+        blockedByHost: true,
+      });
     }
 
     const frameable = await checkGameUrlFrameable(resolved.embedUrl);

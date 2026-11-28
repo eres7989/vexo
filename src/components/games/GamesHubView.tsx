@@ -359,7 +359,9 @@ export const GamesHubView: React.FC = () => {
         })
         .slice(0, 20);
 
-    const builtinGames = allGames.filter((g) => g.playMode === 'builtin');
+    const gmGames = allGames.filter(
+      (g) => g.playMode === 'embed' && g.id.startsWith('gm-')
+    );
     const crazyGames = allGames.filter(
       (g) => g.playMode === 'embed' && g.id.startsWith('cg-')
     );
@@ -367,9 +369,13 @@ export const GamesHubView: React.FC = () => {
       (g) => g.playMode === 'embed' && g.id.startsWith('fp-')
     );
     const otherEmbedGames = allGames.filter(
-      (g) => g.playMode === 'embed' && !g.id.startsWith('cg-') && !g.id.startsWith('fp-')
+      (g) =>
+        g.playMode === 'embed' &&
+        !g.id.startsWith('gm-') &&
+        !g.id.startsWith('cg-') &&
+        !g.id.startsWith('fp-')
     );
-    const featured = [...builtinGames, ...foundPlayGames, ...crazyGames, ...otherEmbedGames].slice(0, 16);
+    const featured = [...gmGames.slice(0, 10), ...crazyGames.slice(0, 4), ...foundPlayGames, ...otherEmbedGames].slice(0, 16);
 
     const newest = allGames.slice(0, 20);
 

@@ -481,6 +481,7 @@ function parseFoundPlayPage(html: string): GameCatalogItem[] {
     const playAnchor = $article.find('a[data-play-slug]').first();
     const rawSlug = (playAnchor.attr('data-play-slug') || '').trim().toLowerCase();
     if (!rawSlug || !SLUG_RE.test(rawSlug)) return;
+    if (rawSlug === 'taipei-gta' || rawSlug === 'neon-intercept') return;
 
     const title = (
       playAnchor.attr('data-play-title') ||
@@ -606,7 +607,11 @@ export async function resolveFoundPlayEmbed(idOrSlug: string): Promise<{ embedUr
       const location = res.headers.get('location');
       if (!location) return null;
 
-      const resolvedUrl = new URL(location, safeGoUrl).toString();
+      let resolvedUrl = new URL(location, safeGoUrl).toString();
+      const cgGameMatch = /^https:\/\/(?:www\.)?crazygames\.com\/game\/([a-z0-9-]+)/i.exec(resolvedUrl);
+      if (cgGameMatch?.[1]) {
+        resolvedUrl = `https://www.crazygames.com/embed/${encodeURIComponent(cgGameMatch[1])}`;
+      }
       await assertSafePublicUrl(resolvedUrl);
       const safeEmbedUrl = toSafeHttpsUrl(resolvedUrl);
       if (!safeEmbedUrl) return null;
@@ -860,36 +865,161 @@ export async function getCrazyGamesCatalog(): Promise<GameCatalogItem[]> {
 }
 
 // ============================================================================
-// Combined Multi-Source Aggregator
+// Provider 4: GameMonetize (https://gamemonetize.com/feed.php - Embed-Ready HTML5)
+// ============================================================================
+
+const GAMEMONETIZE_BASE = 'https://gamemonetize.com';
+let gmCache: { items: GameCatalogItem[]; expiresAt: number } | null = null;
+let gmInFlight: Promise<GameCatalogItem[]> | null = null;
+
+function isGameMonetizeEmbedHost(hostname: string): boolean {
+  const h = hostname.toLowerCase();
+  return h === 'html5.gamemonetize.co' || h === 'html5.gamemonetize.com';
+}
+
+function isGameMonetizeImgHost(hostname: string): boolean {
+  const h = hostname.toLowerCase();
+  return h === 'img.gamemonetize.com' || h.endsWith('.gamemonetize.com');
+}
+
+async function buildGameMonetizeCatalog(): Promise<GameCatalogItem[]> {
+  const pages = [1, 2];
+  const settled = await Promise.allSettled(
+    pages.map(async (page) => {
+      const feedUrl = `${GAMEMONETIZE_BASE}/feed.php?format=0&num=60&page=${page}`;
+      const jsonText = await fetchSafeHttpsText(
+        feedUrl,
+        (h) => h === 'gamemonetize.com' || h === 'www.gamemonetize.com',
+        7500,
+        'application/json,text/plain,*/*;q=0.8',
+      );
+      const list = JSON.parse(jsonText);
+      return Array.isArray(list) ? list : [];
+    }),
+  );
+
+  const items: GameCatalogItem[] = [];
+  const seen = new Set<string>();
+
+  for (const res of settled) {
+    if (res.status !== 'fulfilled') continue;
+    for (const g of res.value) {
+      if (!g || typeof g !== 'object') continue;
+      const rawId = String((g as any).id ?? '').trim();
+      const title = String((g as any).title ?? '').trim();
+      const embedUrl = toSafeHttpsUrl((g as any).url, isGameMonetizeEmbedHost);
+      if (!rawId || !title || !embedUrl || seen.has(rawId)) continue;
+      seen.add(rawId);
+
+      const category = String((g as any).category ?? 'Arcade').trim() || 'Arcade';
+      const desc = String((g as any).description ?? '').trim();
+      const thumb = toSafeHttpsUrl((g as any).thumb, isGameMonetizeImgHost) || FALLBACK_COVER;
+
+      items.push({
+        id: `gm-${rawId}`,
+        title,
+        genre: category,
+        platform: 'WebGL / HTML5',
+        thumbnail: thumb,
+        description: desc || `Play ${title} directly in your browser.`,
+        playMode: 'embed',
+        embedUrl,
+        externalUrl: embedUrl,
+        developer: 'GameMonetize',
+      });
+    }
+  }
+
+  return items;
+}
+
+export async function getGameMonetizeCatalog(): Promise<GameCatalogItem[]> {
+  const now = Date.now();
+  if (gmCache && gmCache.expiresAt > now) {
+    return gmCache.items;
+  }
+  if (gmInFlight) {
+    return await gmInFlight;
+  }
+
+  gmInFlight = buildGameMonetizeCatalog()
+    .then((items) => {
+      if (items.length > 0) {
+        gmCache = { items, expiresAt: Date.now() + CACHE_TTL_MS };
+      }
+      return items;
+    })
+    .catch(() => gmCache?.items ?? [])
+    .finally(() => {
+      gmInFlight = null;
+    });
+
+  return await gmInFlight;
+}
+
+async function filterFrameableGames(candidates: GameCatalogItem[], limit = 24): Promise<GameCatalogItem[]> {
+  const slice = candidates.slice(0, limit);
+  const checked = await mapWithConcurrency(slice, 6, async (item) => {
+    if (!item.embedUrl) return null;
+    try {
+      const res = await fetchWithSafeRedirects(
+        item.embedUrl,
+        {
+          method: 'HEAD',
+          headers: { 'User-Agent': UA },
+          signal: AbortSignal.timeout(3000),
+        },
+        2,
+      );
+      await res.body?.cancel().catch(() => {});
+      if (res.status !== 200) return null;
+      const xfo = (res.headers.get('x-frame-options') || '').toUpperCase();
+      const csp = res.headers.get('content-security-policy') || '';
+      const faMatch = /frame-ancestors\s+([^;]+)/i.exec(csp);
+      if (xfo && (xfo.includes('DENY') || xfo.includes('SAMEORIGIN') || xfo.includes('ALLOW-FROM'))) {
+        return null;
+      }
+      if (faMatch && !/(?:^|\s)(?:\*|https:)(?:\s|$)/i.test(faMatch[1].trim())) {
+        return null;
+      }
+      return item;
+    } catch {
+      return null;
+    }
+  });
+
+  const playable: GameCatalogItem[] = [];
+  for (const r of checked) {
+    if (r.status === 'fulfilled' && r.value) playable.push(r.value);
+  }
+  return playable;
+}
+
+// ============================================================================
+// Combined Multi-Source Aggregator (In-Site Embeddable Games Only)
 // ============================================================================
 
 let combinedCache: { items: GameCatalogItem[]; expiresAt: number } | null = null;
 let combinedInFlight: Promise<GameCatalogItem[]> | null = null;
 
 async function buildCombinedGamesCatalog(): Promise<GameCatalogItem[]> {
-  const [quenqRes, pitbRes, fpRes, cgRes] = await Promise.allSettled([
-    getQuenqCatalog(),
-    getPlayInTheBrowserCatalog(),
+  const [gmRes, fpRes, cgRes] = await Promise.allSettled([
+    getGameMonetizeCatalog(),
     getFoundPlayCatalog(),
     getCrazyGamesSplit(),
   ]);
 
-  const quenqItems = quenqRes.status === 'fulfilled' ? quenqRes.value : [];
-  const pitbItems = pitbRes.status === 'fulfilled' ? pitbRes.value : [];
+  const gmItems = gmRes.status === 'fulfilled' ? gmRes.value : [];
   const fpItems = fpRes.status === 'fulfilled' ? fpRes.value : [];
   const cgSplit =
     cgRes.status === 'fulfilled' ? cgRes.value : { featured: [], remaining: [] };
 
-  const quenqClassicPorts = quenqItems.filter((item) => item.id.startsWith('quenq-app-'));
-  const quenqArcade = quenqItems.filter((item) => !item.id.startsWith('quenq-app-'));
+  const verifiedCgFeatured = await filterFrameableGames(cgSplit.featured, 24);
 
   return [
-    ...quenqClassicPorts,
-    ...cgSplit.featured,
-    ...pitbItems,
+    ...gmItems,
+    ...verifiedCgFeatured,
     ...fpItems,
-    ...quenqArcade,
-    ...cgSplit.remaining,
   ];
 }
 
