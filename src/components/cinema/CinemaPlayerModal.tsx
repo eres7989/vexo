@@ -82,6 +82,12 @@ const MOVIE_EMBED_PROVIDERS: readonly MovieEmbedBuilder[] = [
   // 9. AutoEmbed
   (id, isEp, s, e) =>
     isEp ? `https://autoembed.pro/embed/tv/${id}/${s}/${e}` : `https://autoembed.pro/embed/movie/${id}`,
+  // 10. VidBolt
+  (id, isEp, s, e) =>
+    isEp ? `https://vidbolt.xyz/tv/${id}/${s}/${e}` : `https://vidbolt.xyz/movie/${id}`,
+  // 11. VidQueen
+  (id, isEp, s, e) =>
+    isEp ? `https://player.vidqueen.st/embed/tv/${id}/${s}/${e}` : `https://player.vidqueen.st/embed/movie/${id}`,
 ];
 
 export const CinemaPlayerModal: React.FC = () => {

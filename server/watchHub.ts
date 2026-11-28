@@ -691,7 +691,7 @@ async function buildWatchHubPayload(): Promise<{ payload: WatchHubPayload; degra
 
   if (!usedMovieFallback) {
     hero = selectHeroItems(topMoviesMapped, 5);
-    movies = topMoviesMapped.slice(0, 18).map((entry) => entry.item);
+    movies = topMoviesMapped.slice(0, 28).map((entry) => entry.item);
     top10 = selectTop10(topMoviesMapped, 10);
   } else {
     const [tcFallback, itunesFallback] = await Promise.allSettled([
@@ -711,7 +711,7 @@ async function buildWatchHubPayload(): Promise<{ payload: WatchHubPayload; degra
     if (tcFallback.status === 'fulfilled') appendItems(tcFallback.value);
     if (itunesFallback.status === 'fulfilled') appendItems(itunesFallback.value);
 
-    movies = mergedFallback.slice(0, 18);
+    movies = mergedFallback.slice(0, 28);
     hero = mergedFallback.filter((m) => Boolean(m.banner && m.description && m.year)).slice(0, 5);
     if (hero.length === 0) hero = mergedFallback.slice(0, 5);
     top10 = mergedFallback.filter((m) => Boolean(m.banner)).slice(0, 10);
@@ -719,7 +719,7 @@ async function buildWatchHubPayload(): Promise<{ payload: WatchHubPayload; degra
 
   const tcShows = tcTvRes.status === 'fulfilled' ? tcTvRes.value : [];
   const cinemetaSeries = cinemetaTvRes.status === 'fulfilled' ? cinemetaTvRes.value : [];
-  let tvSeries = buildTvSeriesRail(tcShows, cinemetaSeries, 16);
+  let tvSeries = buildTvSeriesRail(tcShows, cinemetaSeries, 24);
   let usedTvFallback = false;
   if (tvSeries.length < 6) {
     usedTvFallback = true;
@@ -727,7 +727,7 @@ async function buildWatchHubPayload(): Promise<{ payload: WatchHubPayload; degra
     if (tvMazeShows.length > 0) {
       const seenKeys = new Set(tvSeries.map((s) => normalizeTitleKey(s.title) || s.id));
       for (const show of tvMazeShows) {
-        if (tvSeries.length >= 16) break;
+        if (tvSeries.length >= 24) break;
         const key = normalizeTitleKey(show.title) || show.id;
         if (seenKeys.has(key)) continue;
         seenKeys.add(key);
@@ -736,20 +736,20 @@ async function buildWatchHubPayload(): Promise<{ payload: WatchHubPayload; degra
     }
   }
 
-  const anime = animeSeriesRes.status === 'fulfilled' ? animeSeriesRes.value.slice(0, 16) : [];
-  const animeMovies = animeMoviesRes.status === 'fulfilled' ? animeMoviesRes.value.slice(0, 16) : [];
-  const rawAction = actionRes.status === 'fulfilled' ? actionRes.value.slice(0, 16).map((e) => e.item) : [];
+  const anime = animeSeriesRes.status === 'fulfilled' ? animeSeriesRes.value.slice(0, 20) : [];
+  const animeMovies = animeMoviesRes.status === 'fulfilled' ? animeMoviesRes.value.slice(0, 20) : [];
+  const rawAction = actionRes.status === 'fulfilled' ? actionRes.value.slice(0, 24).map((e) => e.item) : [];
   const rawThriller =
-    thrillerRes.status === 'fulfilled' ? thrillerRes.value.slice(0, 16).map((e) => e.item) : [];
+    thrillerRes.status === 'fulfilled' ? thrillerRes.value.slice(0, 24).map((e) => e.item) : [];
 
   const action =
     rawAction.length > 0
       ? rawAction
-      : movies.filter((m) => m.genres.some((g) => /action|adventure|sci-fi/i.test(g))).slice(0, 16);
+      : movies.filter((m) => m.genres.some((g) => /action|adventure|sci-fi/i.test(g))).slice(0, 24);
   const thriller =
     rawThriller.length > 0
       ? rawThriller
-      : movies.filter((m) => m.genres.some((g) => /thriller|mystery|crime|horror|drama/i.test(g))).slice(0, 16);
+      : movies.filter((m) => m.genres.some((g) => /thriller|mystery|crime|horror|drama/i.test(g))).slice(0, 24);
 
   return {
     payload: {
