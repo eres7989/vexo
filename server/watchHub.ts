@@ -993,9 +993,9 @@ async function buildWatchHubPayload(): Promise<{ payload: WatchHubPayload; degra
   const anime = mergeAnimeLists(
     [
       animeSeriesRes.status === 'fulfilled' ? animeSeriesRes.value : [],
-      allAnimeLatest,
       allAnimeSeriesRes.status === 'fulfilled' ? allAnimeSeriesRes.value : [],
       animeTopAiring,
+      allAnimeLatest,
     ],
     40
   );

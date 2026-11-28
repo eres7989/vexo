@@ -54,10 +54,16 @@ export const AnimeHubView: React.FC = () => {
     ]);
 
     const animeMovieKeys = new Set(animeMovies.map(getAnimeDedupeKey));
-    const animeSeries = allAnime.filter(
+    const topAnime = (watchHub?.anime?.length ? dedupeAnime(watchHub.anime) : allAnime).slice(0, 10);
+    const shownKeys = new Set([
+      ...topAnime.map(getAnimeDedupeKey),
+      ...newestAnime.slice(0, 8).map(getAnimeDedupeKey),
+    ]);
+    const allSeries = allAnime.filter(
       (item) => !isAnimeMovieItem(item) && !animeMovieKeys.has(getAnimeDedupeKey(item))
     );
-    const topAnime = (watchHub?.anime?.length ? dedupeAnime(watchHub.anime) : allAnime).slice(0, 10);
+    const freshSeries = allSeries.filter((item) => !shownKeys.has(getAnimeDedupeKey(item)));
+    const animeSeries = freshSeries.length >= 6 ? freshSeries : allSeries;
 
     const bannerHero = allAnime.filter((item) => Boolean(item.banner)).slice(0, 5);
     const heroAnime = bannerHero.length > 0 ? bannerHero : allAnime.slice(0, 5);
