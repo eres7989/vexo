@@ -792,6 +792,67 @@ async function fetchAsianDramasCatalog(): Promise<CinemaItem[]> {
     // non-fatal drama catalog fetch
   }
 
+  // Fallback to TVMaze top Korean/Japanese dramas when dramanice.cl is unreachable from cloud IPs
+  if (items.length < 6) {
+    const fallbackTitles = [
+      'Crash Landing on You',
+      'Squid Game',
+      'All of Us Are Dead',
+      'Sweet Home',
+      'Alchemy of Souls',
+      'Itaewon Class',
+      'My Demon',
+      'Queen of Tears',
+      'Business Proposal',
+      'Weak Hero',
+      'Alice in Borderland',
+      'Extraordinary Attorney Woo',
+      'The Glory',
+      'Vincenzo',
+      'Moving',
+      'Kingdom',
+    ];
+    const results = await Promise.allSettled(
+      fallbackTitles.map((q) =>
+        fetch(`https://api.tvmaze.com/singlesearch/shows?q=${encodeURIComponent(q)}`, {
+          headers: { 'User-Agent': CINEMA_USER_AGENT, Accept: 'application/json' },
+          signal: AbortSignal.timeout(6000),
+        }).then((r) => (r.ok ? (r.json() as Promise<any>) : null))
+      )
+    );
+    for (const r of results) {
+      if (items.length >= 24) break;
+      if (r.status !== 'fulfilled' || !r.value) continue;
+      const show = r.value;
+      const title = String(show.name || '').trim();
+      const key = normalizeTitleKey(title);
+      const poster = String(show.image?.original || show.image?.medium || '').trim();
+      if (!title || !key || seen.has(key) || !poster) continue;
+      seen.add(key);
+      const imdbId =
+        typeof show.externals?.imdb === 'string' && IMDB_ID_RE.test(show.externals.imdb)
+          ? show.externals.imdb
+          : undefined;
+      const year = typeof show.premiered === 'string' ? Number(show.premiered.slice(0, 4)) || undefined : undefined;
+      const ratingNum = typeof show.rating?.average === 'number' ? show.rating.average : undefined;
+      items.push({
+        id: imdbId || `tvmaze-${show.id}`,
+        ...(imdbId ? { imdbId } : {}),
+        kind: 'movie',
+        mediaType: 'tv',
+        title,
+        subtitle: year ? `${year} • Asian Drama` : 'Asian Drama',
+        poster,
+        banner: poster,
+        ...(year ? { year } : {}),
+        rating: ratingNum ? `${ratingNum.toFixed(1)} ★` : 'DRAMA',
+        genres: Array.isArray(show.genres) && show.genres.length > 0 ? show.genres.slice(0, 3) : ['Asian Drama', 'Series'],
+        description: String(show.summary || '').replace(/<[^>]+>/g, '').trim() || `${title} — Asian Drama Series.`,
+        source: 'tvmaze',
+      });
+    }
+  }
+
   return items.slice(0, 24);
 }
 
@@ -953,7 +1014,7 @@ async function buildWatchHubPayload(): Promise<{ payload: WatchHubPayload; degra
       thriller,
       dramas,
     },
-    degraded: usedMovieFallback || usedTvFallback || anime.length === 0 || animeMovies.length === 0,
+    degraded: usedMovieFallback || usedTvFallback || anime.length === 0 || animeMovies.length === 0 || dramas.length === 0,
   };
 }
 
