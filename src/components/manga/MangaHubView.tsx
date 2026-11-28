@@ -619,16 +619,21 @@ export const MangaHubView: React.FC = () => {
     [storeManga, fetchedCatalog]
   );
 
+  const nonNovelCatalog = useMemo(
+    () => baseCatalog.filter((m) => m.kind !== 'novel'),
+    [baseCatalog]
+  );
+
   const heroSlides = useMemo(() => {
-    const dedicated = baseCatalog.filter(
+    const dedicated = nonNovelCatalog.filter(
       (item) => Boolean(item.banner && item.banner !== item.cover)
     );
-    const rest = baseCatalog.filter(
+    const rest = nonNovelCatalog.filter(
       (item) => !(item.banner && item.banner !== item.cover) && Boolean(item.cover)
     );
     const combined = [...dedicated, ...rest];
-    return (combined.length > 0 ? combined : baseCatalog).slice(0, 5);
-  }, [baseCatalog]);
+    return (combined.length > 0 ? combined : nonNovelCatalog).slice(0, 5);
+  }, [nonNovelCatalog]);
 
   const safeHeroIndex = heroSlides.length > 0 ? heroIndex % heroSlides.length : 0;
   const activeHero = heroSlides[safeHeroIndex] ?? null;
@@ -657,37 +662,36 @@ export const MangaHubView: React.FC = () => {
   }, [heroSlides.length, heroHovered, heroFocused, heroPaused, prefersReducedMotion]);
 
   // Curated rails matching Movies section structure without exposing provider names
-  const popularRail = useMemo(() => baseCatalog.slice(0, 18), [baseCatalog]);
-  const top10Rail = useMemo(() => baseCatalog.slice(0, 10), [baseCatalog]);
+  const popularRail = useMemo(() => nonNovelCatalog.slice(0, 18), [nonNovelCatalog]);
+  const top10Rail = useMemo(() => nonNovelCatalog.slice(0, 10), [nonNovelCatalog]);
   const latestUpdatesItems = useMemo(() => {
-    const fallbackItems = baseCatalog.filter(
+    const fallbackItems = nonNovelCatalog.filter(
       (item) =>
         (Array.isArray(item.recentChapters) && item.recentChapters.length > 0) ||
         Boolean(item.latestChapter && item.latestChapter.trim())
     );
     const source = latestCatalog.length > 0 ? latestCatalog : fallbackItems;
     return source.slice(0, 12);
-  }, [latestCatalog, baseCatalog]);
+  }, [latestCatalog, nonNovelCatalog]);
   const actionRail = useMemo(() => {
-    const matched = baseCatalog.filter((m) =>
+    const matched = nonNovelCatalog.filter((m) =>
       (m.genres || []).some((g) => /action|adventure|shounen|fantasy/i.test(g))
     );
-    return (matched.length >= 6 ? matched : baseCatalog.slice(10, 28)).slice(0, 18);
-  }, [baseCatalog]);
+    return (matched.length >= 6 ? matched : nonNovelCatalog.slice(10, 28)).slice(0, 18);
+  }, [nonNovelCatalog]);
   const manhwaRail = useMemo(() => {
-    const matched = baseCatalog.filter(
+    const matched = nonNovelCatalog.filter(
       (m) =>
         m.kind === 'manhwa' ||
         m.source === 'webtoonclub' ||
         m.source === 'webtoons' ||
-        m.source === 'baetoon' ||
         m.source === 'asurascans' ||
         m.source === 'vortexscans' ||
         /manhwa|webtoon/i.test(m.subtitle || '') ||
         (m.genres || []).some((g) => /manhwa|webtoon/i.test(g))
     );
     return matched.slice(0, 18);
-  }, [baseCatalog]);
+  }, [nonNovelCatalog]);
   const novelsRail = useMemo(() => {
     const matched = baseCatalog.filter(
       (m) =>

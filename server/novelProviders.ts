@@ -188,17 +188,20 @@ export function createNovelProviders(deps: NovelProviderDeps) {
       const slug = m[1].toLowerCase();
       if (!isSafeSlug(slug) || seen.has(slug) || isNsfwNovelText(slug)) return;
 
-      const imgEl = link.find('img').first();
+      const container = link.closest('li, article, .group');
+      const imgEl = container.find('img').first().length
+        ? container.find('img').first()
+        : link.find('img').first();
       const rawTitle = cleanText(
-        link.find('h2, h3, h4, .title').first().text() || imgEl.attr('alt') || link.text()
-      );
+        link.find('h2, h3, h4, .title').first().text() || link.text() || imgEl.attr('alt') || ''
+      ).replace(/\s+cover$/i, '').trim();
       const title = stripProviderBranding(rawTitle) || slug.replace(/-/g, ' ');
       if (!title || isNsfwNovelText(title)) return;
 
-      const rawImg = resolveAbsUrl(imgEl.attr('src') || imgEl.attr('data-src'), WUXIACLICK_ORIGIN);
-      const cover = rawImg
-        ? wrapMangaImageUrl(rawImg, `${WUXIACLICK_ORIGIN}/`)
-        : '/covers/cover-fallback.svg';
+      const rawImg = resolveAbsUrl(imgEl.attr('src') || imgEl.attr('data-src'), WUXIACLICK_ORIGIN)
+        .replace(/-240(\.(?:webp|jpg|jpeg|png))(?:\?.*)?$/i, '-480$1');
+      if (!rawImg) return;
+      const cover = wrapMangaImageUrl(rawImg, `${WUXIACLICK_ORIGIN}/`);
 
       seen.add(slug);
       items.push(
@@ -302,11 +305,11 @@ export function createNovelProviders(deps: NovelProviderDeps) {
       }
       if (!isSafeSlug(slug) || seen.has(slug) || isNsfwNovelText(slug)) return;
 
-      const card = link.closest('.book-item, .list-item, .novel-item, li, div');
+      const card = link.closest('.row, .book-item, .list-item, .novel-item, li');
       const imgEl = card.find('img').first().length ? card.find('img').first() : link.find('img').first();
       const rawTitle = cleanText(
         link.attr('title') || link.find('h2, h3, .title').first().text() || link.text() || imgEl.attr('alt') || ''
-      );
+      ).replace(/\s+cover$/i, '').trim();
       const title = stripProviderBranding(rawTitle) || slug.replace(/-/g, ' ');
       if (!title || title.length < 2 || isNsfwNovelText(title)) return;
 
@@ -314,9 +317,8 @@ export function createNovelProviders(deps: NovelProviderDeps) {
         imgEl.attr('data-src') || imgEl.attr('src'),
         NOVELPING_ORIGIN
       );
-      const cover = rawImg
-        ? wrapMangaImageUrl(rawImg, `${NOVELPING_ORIGIN}/`)
-        : '/covers/cover-fallback.svg';
+      if (!rawImg) return;
+      const cover = wrapMangaImageUrl(rawImg, `${NOVELPING_ORIGIN}/`);
 
       seen.add(slug);
       items.push(makeNovelItem(`np-${slug}`, title, cover, 'novelping', 'Light Novel'));

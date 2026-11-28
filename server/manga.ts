@@ -1708,14 +1708,12 @@ export async function getMangaCatalog(
             providers.searchMangaKatana(q, genre, sort),
             providers.searchWebtoonClub(q, genre),
             providers.searchWebtoons(q, genre),
-            providers.searchBaeToon(q, genre),
             jsonProviders.searchAsura(q, genre, sort),
             jsonProviders.searchVortex(q, genre, sort),
             jsonProviders.searchMangaDot(q, genre, sort),
             novelProviders.searchWuxiaClick(q),
             novelProviders.searchNovelPing(q, sort),
             novelProviders.searchNovelPhoenix(q, sort),
-            novelProviders.searchNovelBuddy(q, sort),
           ]
     );
 
