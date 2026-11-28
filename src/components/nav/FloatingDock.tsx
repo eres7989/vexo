@@ -1,6 +1,8 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
+  BookOpen,
   Clapperboard,
+  Cloud,
   FolderHeart,
   Gamepad2,
   Music2,
@@ -10,6 +12,7 @@ import {
   Settings,
   SkipForward,
   Tv,
+  User,
 } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
 import type { AppTab, Track } from '../../types/media';
@@ -20,7 +23,7 @@ const NAV_ITEMS: { id: AppTab; label: string; icon: React.ComponentType<{ classN
   { id: 'cinema', label: 'Movies', icon: Clapperboard },
   { id: 'anime', label: 'Anime', icon: Tv },
   { id: 'games', label: 'Games', icon: Gamepad2 },
-  { id: 'library', label: 'Library', icon: FolderHeart },
+  { id: 'manga', label: 'Manga', icon: BookOpen },
 ];
 
 const DEFAULT_COVER = '/covers/cover-fallback.svg';
@@ -84,6 +87,201 @@ const MiniPlayerPill: React.FC<MiniPlayerPillProps> = ({
   </div>
 );
 
+interface ProfileMenuProps {
+  direction: 'down' | 'up';
+  buttonClassName: string;
+  iconClassName: string;
+  activeTab: AppTab;
+  profileName: string;
+  cloudUser: { id: string; email: string } | null;
+  onOpenLibrary: () => void;
+  onOpenSettings: () => void;
+}
+
+const ProfileMenu: React.FC<ProfileMenuProps> = ({
+  direction,
+  buttonClassName,
+  iconClassName,
+  activeTab,
+  profileName,
+  cloudUser,
+  onOpenLibrary,
+  onOpenSettings,
+}) => {
+  const [open, setOpen] = useState(false);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+
+    const getMenuItems = () =>
+      Array.from(menuRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? []);
+
+    const focusRaf = window.requestAnimationFrame(() => {
+      getMenuItems()[0]?.focus();
+    });
+
+    const handlePointerDown = (e: PointerEvent) => {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    };
+
+    const handleFocusOut = (e: FocusEvent) => {
+      const next = e.relatedTarget as Node | null;
+      if (next && containerRef.current && !containerRef.current.contains(next)) {
+        setOpen(false);
+      }
+    };
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setOpen(false);
+        triggerRef.current?.focus();
+        return;
+      }
+
+      if (!menuRef.current?.contains(document.activeElement)) return;
+      const items = getMenuItems();
+      if (items.length === 0) return;
+
+      const currentIdx = items.indexOf(document.activeElement as HTMLButtonElement);
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        items[(currentIdx + 1) % items.length]?.focus();
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        items[(currentIdx - 1 + items.length) % items.length]?.focus();
+      } else if (e.key === 'Home') {
+        e.preventDefault();
+        items[0]?.focus();
+      } else if (e.key === 'End') {
+        e.preventDefault();
+        items[items.length - 1]?.focus();
+      }
+    };
+
+    const containerEl = containerRef.current;
+    document.addEventListener('pointerdown', handlePointerDown);
+    containerEl?.addEventListener('focusout', handleFocusOut);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.cancelAnimationFrame(focusRaf);
+      document.removeEventListener('pointerdown', handlePointerDown);
+      containerEl?.removeEventListener('focusout', handleFocusOut);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [open]);
+
+  const initial = (profileName.trim()[0] || 'S').toUpperCase();
+  const isLibraryActive = activeTab === 'library';
+
+  return (
+    <div ref={containerRef} className="relative shrink-0">
+      <button
+        ref={triggerRef}
+        type="button"
+        aria-label="Open profile menu"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        title={profileName}
+        onClick={() => setOpen((prev) => !prev)}
+        className={`relative ${buttonClassName}`}
+      >
+        <User className={iconClassName} />
+        {cloudUser && (
+          <span
+            aria-hidden="true"
+            className="absolute top-0.5 right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-400 ring-2 ring-black/60 shadow-[0_0_8px_rgba(16,185,129,0.85)]"
+          />
+        )}
+      </button>
+
+      {open && (
+        <div
+          ref={menuRef}
+          role="menu"
+          aria-label="Profile menu"
+          className={`absolute right-0 w-64 liquid-glass-strong glass-sheen rounded-[22px] p-2 shadow-2xl border border-white/15 z-50 ${
+            direction === 'down' ? 'top-full mt-2.5 origin-top-right' : 'bottom-full mb-2.5 origin-bottom-right'
+          }`}
+        >
+          {/* Profile Header */}
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              setOpen(false);
+              onOpenSettings();
+            }}
+            className="w-full flex items-center gap-3 px-2.5 py-2.5 rounded-[16px] text-left hover:bg-white/10 transition cursor-pointer"
+          >
+            <div className="w-9 h-9 rounded-full bg-emerald-500/20 border border-emerald-400/45 text-emerald-300 text-xs font-extrabold flex items-center justify-center shrink-0">
+              {initial}
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-1.5">
+                <p className="text-[13px] font-bold text-white truncate">{profileName}</p>
+                {cloudUser && (
+                  <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/35 text-[9px] font-bold uppercase tracking-wider text-emerald-300 shrink-0">
+                    <Cloud className="w-2.5 h-2.5" />
+                    <span>Synced</span>
+                  </span>
+                )}
+              </div>
+              <p className="text-[11px] text-white/60 truncate mt-0.5">
+                {cloudUser ? cloudUser.email : 'Local Studio • Sign in via Settings'}
+              </p>
+            </div>
+          </button>
+
+          <div role="separator" className="my-1.5 h-px bg-white/10" />
+
+          {/* Library */}
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              onOpenLibrary();
+              setOpen(false);
+            }}
+            className={`w-full flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-[14px] text-[13px] font-semibold transition cursor-pointer border ${
+              isLibraryActive
+                ? 'bg-emerald-500/20 text-white border-emerald-400/35 shadow-[0_0_14px_rgba(16,185,129,0.2)]'
+                : 'text-white/85 hover:text-white hover:bg-white/10 border-transparent'
+            }`}
+          >
+            <span className="flex items-center gap-2.5 min-w-0">
+              <FolderHeart className={`w-4 h-4 shrink-0 ${isLibraryActive ? 'text-emerald-300' : 'text-white/75'}`} />
+              <span>Library</span>
+            </span>
+            {isLibraryActive && (
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" />
+            )}
+          </button>
+
+          {/* Settings */}
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              onOpenSettings();
+              setOpen(false);
+            }}
+            className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-[14px] text-[13px] font-semibold text-white/85 hover:text-white hover:bg-white/10 transition cursor-pointer mt-0.5 border border-transparent"
+          >
+            <Settings className="w-4 h-4 shrink-0 text-white/75" />
+            <span>Settings</span>
+          </button>
+        </div>
+      )}
+    </div>
+  );
+};
+
 export const FloatingDock: React.FC = () => {
   const {
     activeTab,
@@ -95,6 +293,8 @@ export const FloatingDock: React.FC = () => {
     togglePlay,
     nextTrack,
     setPlayerOpen,
+    profileName,
+    cloudUser,
   } = useAppStore();
 
   return (
@@ -142,7 +342,7 @@ export const FloatingDock: React.FC = () => {
           })}
         </nav>
 
-        {/* Right: Detached Circular Search & Settings Orbs */}
+        {/* Right: Detached Circular Search & Profile Orbs */}
         <div className="pointer-events-auto flex items-center gap-1.5 lg:gap-2.5 shrink-0">
           <button
             type="button"
@@ -153,15 +353,16 @@ export const FloatingDock: React.FC = () => {
             <Search className="w-4 h-4" />
           </button>
 
-          <button
-            type="button"
-            aria-label="Open Settings"
-            title="Settings"
-            onClick={() => setSettingsOpen(true)}
-            className="w-9 h-9 lg:w-11 lg:h-11 rounded-full liquid-chrome glass-sheen flex items-center justify-center text-white hover:scale-105 active:scale-95 transition-transform cursor-pointer"
-          >
-            <Settings className="w-4 h-4" />
-          </button>
+          <ProfileMenu
+            direction="down"
+            buttonClassName="w-9 h-9 lg:w-11 lg:h-11 rounded-full liquid-chrome glass-sheen flex items-center justify-center text-white hover:scale-105 active:scale-95 transition-transform cursor-pointer"
+            iconClassName="w-4 h-4"
+            activeTab={activeTab}
+            profileName={profileName}
+            cloudUser={cloudUser}
+            onOpenLibrary={() => setTab('library')}
+            onOpenSettings={() => setSettingsOpen(true)}
+          />
         </div>
       </header>
 
@@ -229,16 +430,17 @@ export const FloatingDock: React.FC = () => {
               <Search className="w-[18px] h-[18px]" />
             </button>
 
-            {/* Detached Circular Settings Glass Button */}
-            <button
-              type="button"
-              aria-label="Open Settings"
-              title="Settings"
-              onClick={() => setSettingsOpen(true)}
-              className="w-12 h-12 shrink-0 rounded-full liquid-chrome glass-sheen flex items-center justify-center text-white hover:scale-105 active:scale-95 transition-transform cursor-pointer"
-            >
-              <Settings className="w-[18px] h-[18px]" />
-            </button>
+            {/* Detached Circular Profile Glass Button */}
+            <ProfileMenu
+              direction="up"
+              buttonClassName="w-12 h-12 shrink-0 rounded-full liquid-chrome glass-sheen flex items-center justify-center text-white hover:scale-105 active:scale-95 transition-transform cursor-pointer"
+              iconClassName="w-[18px] h-[18px]"
+              activeTab={activeTab}
+              profileName={profileName}
+              cloudUser={cloudUser}
+              onOpenLibrary={() => setTab('library')}
+              onOpenSettings={() => setSettingsOpen(true)}
+            />
           </div>
         </div>
       </div>

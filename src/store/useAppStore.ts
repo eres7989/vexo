@@ -10,6 +10,7 @@ import type {
   GameItem,
   GlassFinish,
   LyricStyle,
+  MangaItem,
   MediaKind,
   Palette,
   SeekBarStyle,
@@ -97,6 +98,11 @@ interface AppState {
   games: GameItem[];
   activeGame: GameItem | null;
 
+  // Manga
+  manga: MangaItem[];
+  activeManga: MangaItem | null;
+  activeMangaChapterId: string | null;
+
   // Local media
   localTracks: Track[];
   localVideos: CinemaItem[];
@@ -156,6 +162,8 @@ interface AppState {
   closeCinema: () => void;
   openGame: (game: GameItem) => void;
   closeGame: () => void;
+  openManga: (item: MangaItem, chapterId?: string) => void;
+  closeManga: () => void;
 
   toggleFavorite: (item: Track | CinemaItem | GameItem, kind: 'music' | 'movie' | 'anime' | 'game') => Promise<void>;
   recordActivity: (
@@ -194,7 +202,7 @@ const DEFAULT_PALETTE: Palette = {
   isLight: false,
 };
 
-const VALID_TABS: readonly AppTab[] = ['music', 'cinema', 'anime', 'games', 'library'];
+const VALID_TABS: readonly AppTab[] = ['music', 'cinema', 'anime', 'games', 'manga', 'library'];
 const VALID_QUALITIES: readonly AudioQuality[] = ['320k', '160k', 'auto'];
 const VALID_FINISHES: readonly GlassFinish[] = ['adaptive', 'clear', 'obsidian', 'sand'];
 const VALID_SEEK_STYLES: readonly SeekBarStyle[] = ['liquid', 'waveform', 'glow'];
@@ -1230,6 +1238,10 @@ export const useAppStore = create<AppState>((set, get) => {
     games: SEED_GAMES,
     activeGame: null,
 
+    manga: [],
+    activeManga: null,
+    activeMangaChapterId: null,
+
     localTracks: [],
     localVideos: [],
     localRoms: [],
@@ -1772,6 +1784,14 @@ export const useAppStore = create<AppState>((set, get) => {
     },
     closeGame: () => set({ activeGame: null }),
 
+    openManga: (item, chapterId) => {
+      set({
+        activeManga: item,
+        activeMangaChapterId: chapterId ?? null,
+      });
+    },
+    closeManga: () => set({ activeManga: null, activeMangaChapterId: null }),
+
     toggleFavorite: async (item, kind) => {
       const next = new Set(get().favoriteIds);
       const currentList = get().favoritesList;
@@ -2209,8 +2229,9 @@ export const useAppStore = create<AppState>((set, get) => {
         fetch('/api/tv/catalog').then((r) => r.json()),
         fetch('/api/anime/catalog').then((r) => r.json()),
         fetch('/api/games/catalog').then((r) => r.json()),
+        fetch('/api/manga/catalog').then((r) => r.json()),
         fetch('/api/cinema/watch-hub').then((r) => (r.ok ? r.json() : null)),
-      ]).then(([musicRes, moviesRes, tvRes, animeRes, gamesRes, watchHubRes]) => {
+      ]).then(([musicRes, moviesRes, tvRes, animeRes, gamesRes, mangaRes, watchHubRes]) => {
         if (musicRes.status === 'fulfilled' && Array.isArray(musicRes.value?.tracks) && musicRes.value.tracks.length > 0) {
           const liveTracks: Track[] = musicRes.value.tracks;
           const merged = [...liveTracks, ...SEED_TRACKS];
@@ -2270,6 +2291,9 @@ export const useAppStore = create<AppState>((set, get) => {
             }
           }
           set({ games: deduped });
+        }
+        if (mangaRes.status === 'fulfilled' && Array.isArray(mangaRes.value?.items) && mangaRes.value.items.length > 0) {
+          set({ manga: mangaRes.value.items as MangaItem[] });
         }
         if (
           watchHubRes.status === 'fulfilled' &&

@@ -49,6 +49,12 @@ import {
   resolveTitleViaTorrentClaw,
 } from './torrentclaw.js';
 import { getWatchHubFeed } from './watchHub.js';
+import {
+  getMangaCatalog,
+  getMangaDetail,
+  getMangaPages,
+  handleMangaImageProxy,
+} from './manga.js';
 
 const app = express();
 process.on('unhandledRejection', (err) => { console.error('[UnhandledRejection]', err); });
@@ -2611,6 +2617,65 @@ app.get('/api/games/resolve', async (req, res) => {
   } catch {
     res.status(502).json({ error: 'Failed to resolve game embed', embedUrl: null });
   }
+});
+
+// ---------------- MANGA: MangaPill Primary + MangaDex Fallback + Image Proxy ----------------
+app.get('/api/manga/catalog', async (req, res) => {
+  const q = String(req.query.q || '').trim();
+  const genre = String(req.query.genre || '').trim();
+  try {
+    const items = await getMangaCatalog(q, genre);
+    res.json({ items });
+  } catch {
+    res.status(502).json({ error: 'Failed to load manga catalog', items: [] });
+  }
+});
+
+app.get('/api/manga/detail', async (req, res) => {
+  const id = String(req.query.id || '').trim();
+  if (!id) {
+    res.status(400).json({ error: 'Missing id' });
+    return;
+  }
+  try {
+    const detail = await getMangaDetail(id);
+    if (!detail) {
+      res.status(404).json({ error: 'Manga not found' });
+      return;
+    }
+    res.json({ manga: detail.manga, chapters: detail.chapters });
+  } catch {
+    res.status(502).json({ error: 'Failed to load manga detail' });
+  }
+});
+
+app.get('/api/manga/pages', async (req, res) => {
+  const chapterId = String(req.query.chapterId || '').trim();
+  if (!chapterId) {
+    res.status(400).json({ error: 'Missing chapterId' });
+    return;
+  }
+  try {
+    const result = await getMangaPages(chapterId);
+    if (!result) {
+      res.status(404).json({ error: 'Manga chapter not found' });
+      return;
+    }
+    if (result.pages.length === 0) {
+      res.status(502).json({ error: 'Manga chapter pages unavailable' });
+      return;
+    }
+    res.json({
+      pages: result.pages,
+      ...(result.title ? { title: result.title } : {}),
+    });
+  } catch {
+    res.status(502).json({ error: 'Failed to load manga chapter pages' });
+  }
+});
+
+app.get('/api/manga/image', async (req, res) => {
+  await handleMangaImageProxy(req, res);
 });
 
 // ---------------- LOCAL MEDIA LIBRARY & RANGE STREAMING ----------------

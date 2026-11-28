@@ -6,7 +6,7 @@ export type VisualizerStyle = 'bars' | 'halo' | 'wave';
 export type LyricStyle = 'kinetic' | 'neon' | 'typewriter' | 'classic';
 export type AudioQuality = '320k' | '160k' | 'auto';
 
-export type AppTab = 'music' | 'cinema' | 'anime' | 'games' | 'library';
+export type AppTab = 'music' | 'cinema' | 'anime' | 'games' | 'manga' | 'library';
 
 export interface Palette {
   primary: string;
@@ -187,6 +187,27 @@ export interface WatchHubPayload {
   animeMovies: CinemaItem[];
   action: CinemaItem[];
   thriller: CinemaItem[];
+}
+
+export interface MangaChapter {
+  id: string;
+  title: string;
+  number: number;
+  chapterLabel: string;
+}
+
+export interface MangaItem {
+  id: string;
+  title: string;
+  subtitle?: string;
+  cover: string;
+  banner?: string;
+  genres: string[];
+  status?: string;
+  description: string;
+  latestChapter?: string;
+  source: 'mangapill' | 'mangadex';
+  chapters?: MangaChapter[];
 }
 
 export interface UserPlaylist {

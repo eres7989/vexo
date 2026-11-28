@@ -97,6 +97,7 @@ const STARTUP_TABS: { id: AppTab; label: string }[] = [
   { id: 'cinema', label: 'Movies' },
   { id: 'anime', label: 'Anime' },
   { id: 'games', label: 'Games' },
+  { id: 'manga', label: 'Manga' },
   { id: 'library', label: 'Library' },
 ];
 
@@ -179,6 +180,7 @@ export const SettingsModal: React.FC = () => {
     tvShows,
     anime,
     games,
+    manga,
     localTracks,
     localVideos,
     localRoms,
@@ -491,7 +493,7 @@ export const SettingsModal: React.FC = () => {
         categoryLabel: 'System & Settings',
         title: 'Default Startup Hub',
         description: 'Choose which SQUARE hub opens automatically when launching the app.',
-        keywords: 'startup hub default tab music movies anime games library',
+        keywords: 'startup hub default tab music movies anime games manga library',
         render: () => (
           <select
             aria-label="Default Startup Hub"
@@ -1187,6 +1189,7 @@ export const SettingsModal: React.FC = () => {
                   { label: 'Watch Titles', value: movies.length + tvShows.length },
                   { label: 'Anime', value: anime.length },
                   { label: 'Games', value: games.length },
+                  { label: 'Manga', value: manga.length },
                   { label: 'Local Items', value: localTotalCount },
                   { label: 'Favorites', value: favoriteIds.size },
                 ].map((stat) => (
@@ -1207,12 +1210,13 @@ export const SettingsModal: React.FC = () => {
               {/* Quick-launch hub buttons */}
               <div className="liquid-glass rounded-[22px] p-5 space-y-3">
                 <h3 className="text-sm font-bold text-white">Quick-Launch Hubs</h3>
-                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
                   {[
                     { label: 'Open Music', tab: 'music' as AppTab },
                     { label: 'Open Movies', tab: 'cinema' as AppTab },
                     { label: 'Open Anime', tab: 'anime' as AppTab },
                     { label: 'Open Games', tab: 'games' as AppTab },
+                    { label: 'Open Manga', tab: 'manga' as AppTab },
                     { label: 'Open Library', tab: 'library' as AppTab },
                   ].map((hub) => (
                     <button

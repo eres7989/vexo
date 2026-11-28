@@ -10,10 +10,12 @@ import { DetailViews } from './components/music/DetailViews';
 const CinemaHubView = lazy(() => import('./components/cinema/CinemaHubView').then(m => ({ default: m.CinemaHubView })));
 const AnimeHubView = lazy(() => import('./components/anime/AnimeHubView').then(m => ({ default: m.AnimeHubView })));
 const GamesHubView = lazy(() => import('./components/games/GamesHubView').then(m => ({ default: m.GamesHubView })));
+const MangaHubView = lazy(() => import('./components/manga/MangaHubView').then(m => ({ default: m.MangaHubView })));
 const LibraryView = lazy(() => import('./components/library/LibraryView').then(m => ({ default: m.LibraryView })));
 const NowPlayingModal = lazy(() => import('./components/music/NowPlayingModal').then(m => ({ default: m.NowPlayingModal })));
 const CinemaPlayerModal = lazy(() => import('./components/cinema/CinemaPlayerModal').then(m => ({ default: m.CinemaPlayerModal })));
 const GamePlayerModal = lazy(() => import('./components/games/GamePlayerModal').then(m => ({ default: m.GamePlayerModal })));
+const MangaReaderModal = lazy(() => import('./components/manga/MangaReaderModal').then(m => ({ default: m.MangaReaderModal })));
 const SearchModal = lazy(() => import('./components/search/SearchModal').then(m => ({ default: m.SearchModal })));
 const SettingsModal = lazy(() => import('./components/settings/SettingsModal').then(m => ({ default: m.SettingsModal })));
 const PlaylistModal = lazy(() => import('./components/music/PlaylistModal').then(m => ({ default: m.PlaylistModal })));
@@ -55,6 +57,11 @@ export const App: React.FC = () => {
             <GamesHubView />
           </Suspense>
         )}
+        {activeTab === 'manga' && (
+          <Suspense fallback={null}>
+            <MangaHubView />
+          </Suspense>
+        )}
         {activeTab === 'library' && (
           <Suspense fallback={null}>
             <LibraryView />
@@ -73,6 +80,9 @@ export const App: React.FC = () => {
       </Suspense>
       <Suspense fallback={null}>
         <GamePlayerModal />
+      </Suspense>
+      <Suspense fallback={null}>
+        <MangaReaderModal />
       </Suspense>
       <Suspense fallback={null}>
         <SearchModal />

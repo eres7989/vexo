@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  BookOpen,
   Check,
   Clapperboard,
   Download,
@@ -17,7 +18,7 @@ import {
   X,
 } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
-import type { AppTab, CinemaItem, GameItem, Track, UserPlaylist } from '../../types/media';
+import type { AppTab, CinemaItem, GameItem, MangaItem, Track, UserPlaylist } from '../../types/media';
 import { triggerTrackDownload } from '../../utils/musicDownload';
 import { MediaImage } from '../glass/MediaImage';
 
@@ -52,6 +53,11 @@ const CONTEXT_META: Record<
     shortLabel: 'Games',
     placeholder: 'Filter games, genres, platforms, or ROMs...',
   },
+  manga: {
+    badge: 'Manga Search',
+    shortLabel: 'Manga',
+    placeholder: 'Search manga titles & genres...',
+  },
   library: {
     badge: 'Library Search',
     shortLabel: 'Library',
@@ -60,11 +66,11 @@ const CONTEXT_META: Record<
   all: {
     badge: 'All Hubs Search',
     shortLabel: 'All Hubs',
-    placeholder: 'Search music, movies, TV series, anime, games, and local files...',
+    placeholder: 'Search music, movies, TV series, anime, games, manga, and local files...',
   },
 };
 
-const CONTEXT_ORDER: SearchContext[] = ['music', 'cinema', 'anime', 'games', 'library', 'all'];
+const CONTEXT_ORDER: SearchContext[] = ['music', 'cinema', 'anime', 'games', 'manga', 'library', 'all'];
 
 const CINEMA_MOVIE_GENRES = [
   'Trending',
@@ -126,6 +132,20 @@ const GAME_GENRES = [
   'RPG',
 ] as const;
 
+const MANGA_GENRES = [
+  'All',
+  'Action',
+  'Adventure',
+  'Fantasy',
+  'Sci-Fi',
+  'Comedy',
+  'Drama',
+  'Mystery',
+  'Romance',
+  'Supernatural',
+  'Thriller',
+] as const;
+
 function dedupeCinema(items: CinemaItem[]): CinemaItem[] {
   const seen = new Set<string>();
   const out: CinemaItem[] = [];
@@ -181,6 +201,18 @@ function dedupeGames(items: GameItem[]): GameItem[] {
   return out;
 }
 
+function dedupeManga(items: MangaItem[]): MangaItem[] {
+  const seen = new Set<string>();
+  const out: MangaItem[] = [];
+  for (const item of items) {
+    if (item && item.id && !seen.has(item.id)) {
+      seen.add(item.id);
+      out.push(item);
+    }
+  }
+  return out;
+}
+
 function isAnimeMovieItem(item: CinemaItem): boolean {
   return (
     item.mediaType === 'movie' ||
@@ -220,6 +252,7 @@ export const SearchModal: React.FC = () => {
     anime,
     watchHub,
     games,
+    manga,
     localTracks,
     localVideos,
     localRoms,
@@ -229,6 +262,7 @@ export const SearchModal: React.FC = () => {
     setPlayerOpen,
     openCinema,
     openGame,
+    openManga,
     openPlaylistModal,
     selectUserPlaylist,
     setTab,
@@ -252,6 +286,8 @@ export const SearchModal: React.FC = () => {
   const [gameMode, setGameMode] = useState<GameModeFilter>('all');
   const [gameGenre, setGameGenre] = useState<string>('All');
 
+  const [mangaGenre, setMangaGenre] = useState<string>('All');
+
   const [libraryScope, setLibraryScope] = useState<LibraryScopeFilter>('all');
 
   // Remote result caches (null = showing curated/local store items)
@@ -259,12 +295,14 @@ export const SearchModal: React.FC = () => {
   const [remoteTvHits, setRemoteTvHits] = useState<CinemaItem[] | null>(null);
   const [remoteAnimeHits, setRemoteAnimeHits] = useState<CinemaItem[] | null>(null);
   const [remoteMusicHits, setRemoteMusicHits] = useState<Track[] | null>(null);
+  const [remoteMangaHits, setRemoteMangaHits] = useState<MangaItem[] | null>(null);
   const [allHubHits, setAllHubHits] = useState<{
     music: Track[];
     movies: CinemaItem[];
     tv: CinemaItem[];
     anime: CinemaItem[];
-  }>({ music: [], movies: [], tv: [], anime: [] });
+    manga: MangaItem[];
+  }>({ music: [], movies: [], tv: [], anime: [], manga: [] });
 
   const [downloadedTrackId, setDownloadedTrackId] = useState<string | null>(null);
 
@@ -291,12 +329,14 @@ export const SearchModal: React.FC = () => {
     setActiveMood(null);
     setGameMode('all');
     setGameGenre('All');
+    setMangaGenre('All');
     setLibraryScope('all');
     setRemoteMovieHits(null);
     setRemoteTvHits(null);
     setRemoteAnimeHits(null);
     setRemoteMusicHits(null);
-    setAllHubHits({ music: [], movies: [], tv: [], anime: [] });
+    setRemoteMangaHits(null);
+    setAllHubHits({ music: [], movies: [], tv: [], anime: [], manga: [] });
   }, []);
 
   // Context initialization on open + Escape / cleanup handling
@@ -482,11 +522,44 @@ export const SearchModal: React.FC = () => {
     }
   };
 
+  const fetchManga = async (term: string, genreOverride?: string) => {
+    const trimmed = term.trim();
+    const activeGenre = genreOverride !== undefined ? genreOverride : mangaGenre;
+    const hasGenre = activeGenre && activeGenre !== 'All';
+    if (!trimmed && !hasGenre) {
+      cancelPendingFetch();
+      setRemoteMangaHits(null);
+      return;
+    }
+
+    const { seq, controller } = beginRequest();
+
+    try {
+      const params = new URLSearchParams();
+      if (trimmed) params.set('q', trimmed);
+      if (hasGenre) params.set('genre', activeGenre);
+      const data = await fetchJsonChecked<{ items?: MangaItem[] }>(
+        `/api/manga/catalog?${params.toString()}`,
+        controller.signal
+      );
+      if (controller.signal.aborted || searchSeqRef.current !== seq) return;
+      setRemoteMangaHits(dedupeManga(data.items || []));
+    } catch (err) {
+      if (isAbortError(err, controller.signal) || searchSeqRef.current !== seq) return;
+      setError('Could not load manga search results right now.');
+      setRemoteMangaHits([]);
+    } finally {
+      if (!controller.signal.aborted && searchSeqRef.current === seq) {
+        setLoading(false);
+      }
+    }
+  };
+
   const fetchAllHubs = async (term: string) => {
     const trimmed = term.trim();
     if (!trimmed) {
       cancelPendingFetch();
-      setAllHubHits({ music: [], movies: [], tv: [], anime: [] });
+      setAllHubHits({ music: [], movies: [], tv: [], anime: [], manga: [] });
       return;
     }
 
@@ -494,12 +567,13 @@ export const SearchModal: React.FC = () => {
 
     try {
       const encoded = encodeURIComponent(trimmed);
-      const [mRes, mvRes, tvRes, anRes, anStreamRes] = await Promise.allSettled([
+      const [mRes, mvRes, tvRes, anRes, anStreamRes, mangaRes] = await Promise.allSettled([
         fetchJsonChecked<{ tracks?: Track[] }>(`/api/music/discover?q=${encoded}`, controller.signal),
         fetchJsonChecked<{ items?: CinemaItem[] }>(`/api/movies/catalog?q=${encoded}`, controller.signal),
         fetchJsonChecked<{ items?: CinemaItem[] }>(`/api/tv/catalog?q=${encoded}`, controller.signal),
         fetchJsonChecked<{ items?: CinemaItem[] }>(`/api/anime/catalog?q=${encoded}`, controller.signal),
         fetchJsonChecked<{ items?: CinemaItem[] }>(`/api/anime/stream-catalog?q=${encoded}`, controller.signal),
+        fetchJsonChecked<{ items?: MangaItem[] }>(`/api/manga/catalog?q=${encoded}`, controller.signal),
       ]);
 
       if (controller.signal.aborted || searchSeqRef.current !== seq) return;
@@ -514,6 +588,7 @@ export const SearchModal: React.FC = () => {
         movies: mvRes.status === 'fulfilled' ? mvRes.value.items || [] : [],
         tv: tvRes.status === 'fulfilled' ? tvRes.value.items || [] : [],
         anime: animeCombined,
+        manga: mangaRes.status === 'fulfilled' ? dedupeManga(mangaRes.value.items || []) : [],
       });
     } catch (err) {
       if (isAbortError(err, controller.signal) || searchSeqRef.current !== seq) return;
@@ -536,6 +611,7 @@ export const SearchModal: React.FC = () => {
       if (nextContext === 'cinema') void fetchCinema('all', { q: trimmed });
       else if (nextContext === 'anime') void fetchAnime(trimmed);
       else if (nextContext === 'music') void fetchMusic(trimmed);
+      else if (nextContext === 'manga') void fetchManga(trimmed);
       else if (nextContext === 'all') void fetchAllHubs(trimmed);
     }
   };
@@ -552,6 +628,8 @@ export const SearchModal: React.FC = () => {
     } else if (searchContext === 'music') {
       setActiveMood(null);
       void fetchMusic(trimmed);
+    } else if (searchContext === 'manga') {
+      void fetchManga(trimmed);
     } else if (searchContext === 'all') {
       void fetchAllHubs(trimmed);
     }
@@ -562,6 +640,8 @@ export const SearchModal: React.FC = () => {
     if (searchContext === 'music') {
       setActiveMood(null);
       setRemoteMusicHits(null);
+    } else if (searchContext === 'manga') {
+      setRemoteMangaHits(null);
     }
     if (!val.trim()) {
       setActiveMood(null);
@@ -580,9 +660,12 @@ export const SearchModal: React.FC = () => {
       } else if (searchContext === 'music') {
         cancelPendingFetch();
         setRemoteMusicHits(null);
+      } else if (searchContext === 'manga') {
+        cancelPendingFetch();
+        setRemoteMangaHits(null);
       } else if (searchContext === 'all') {
         cancelPendingFetch();
-        setAllHubHits({ music: [], movies: [], tv: [], anime: [] });
+        setAllHubHits({ music: [], movies: [], tv: [], anime: [], manga: [] });
       }
     }
   };
@@ -720,6 +803,35 @@ export const SearchModal: React.FC = () => {
     });
   }, [gameMode, gameGenre, qLower, localRoms, games]);
 
+  const mangaResults = useMemo(() => {
+    const localFiltered = manga.filter((m) => {
+      if (
+        mangaGenre !== 'All' &&
+        !m.genres.some((g) => g.toLowerCase().includes(mangaGenre.toLowerCase()))
+      ) {
+        return false;
+      }
+      if (!qLower) return true;
+      return (
+        (m.title || '').toLowerCase().includes(qLower) ||
+        (m.subtitle || '').toLowerCase().includes(qLower) ||
+        m.genres.some((g) => g.toLowerCase().includes(qLower))
+      );
+    });
+
+    if (remoteMangaHits !== null) {
+      const remoteFiltered =
+        mangaGenre !== 'All'
+          ? remoteMangaHits.filter((m) =>
+              m.genres.some((g) => g.toLowerCase().includes(mangaGenre.toLowerCase()))
+            )
+          : remoteMangaHits;
+      return dedupeManga([...remoteFiltered, ...localFiltered]);
+    }
+
+    return localFiltered;
+  }, [manga, mangaGenre, qLower, remoteMangaHits]);
+
   const libraryResults = useMemo(() => {
     const matchText = (parts: Array<string | undefined>) =>
       !qLower || parts.some((p) => (p || '').toLowerCase().includes(qLower));
@@ -786,6 +898,18 @@ export const SearchModal: React.FC = () => {
     () => (qLower ? localRoms.filter((r) => (r.title || '').toLowerCase().includes(qLower)) : []),
     [qLower, localRoms]
   );
+
+  const allHubManga = useMemo(() => {
+    const localMatches = qLower
+      ? manga.filter(
+          (m) =>
+            (m.title || '').toLowerCase().includes(qLower) ||
+            (m.subtitle || '').toLowerCase().includes(qLower) ||
+            m.genres.some((g) => g.toLowerCase().includes(qLower))
+        )
+      : [];
+    return dedupeManga([...allHubHits.manga, ...localMatches]);
+  }, [qLower, manga, allHubHits.manga]);
 
   if (!searchOpen) return null;
 
@@ -956,6 +1080,43 @@ export const SearchModal: React.FC = () => {
       </button>
     );
   };
+
+  const renderMangaCard = (item: MangaItem) => (
+    <button
+      key={item.id}
+      type="button"
+      onClick={() => {
+        setSearchOpen(false);
+        openManga(item);
+      }}
+      className="w-full min-w-0 liquid-glass glass-sheen rounded-[20px] p-3 flex items-center gap-3.5 text-left cursor-pointer hover:bg-white/15 transition"
+    >
+      <MediaImage
+        src={item.cover}
+        alt={item.title}
+        className="w-14 h-20 object-cover rounded-[12px] shrink-0"
+      />
+      <div className="min-w-0 flex-1">
+        <p className="text-sm font-semibold line-clamp-2">{item.title}</p>
+        <div className="flex flex-wrap items-center gap-1.5 mt-1">
+          <span className="px-2 py-0.5 rounded-full bg-amber-400/20 text-amber-200 border border-amber-300/30 text-[10px] font-bold uppercase tracking-wider">
+            MANGA
+          </span>
+          {item.latestChapter && (
+            <span className="text-[11px] text-white/60 truncate">{item.latestChapter}</span>
+          )}
+          {item.status && (
+            <span className="text-[11px] text-emerald-300/90 capitalize">{item.status}</span>
+          )}
+        </div>
+        {item.genres.length > 0 && (
+          <p className="text-[11px] text-white/50 truncate mt-1">
+            {item.genres.slice(0, 2).join(' • ')}
+          </p>
+        )}
+      </div>
+    </button>
+  );
 
   const renderPlaylistCard = (pl: UserPlaylist) => (
     <button
@@ -1328,6 +1489,29 @@ export const SearchModal: React.FC = () => {
           </div>
         )}
 
+        {searchContext === 'manga' && (
+          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
+            {MANGA_GENRES.map((genre) => (
+              <button
+                key={genre}
+                type="button"
+                aria-pressed={mangaGenre === genre}
+                onClick={() => {
+                  setMangaGenre(genre);
+                  void fetchManga(query.trim(), genre);
+                }}
+                className={`px-3 py-1 rounded-full text-xs font-medium shrink-0 cursor-pointer transition ${
+                  mangaGenre === genre
+                    ? 'liquid-active-pill text-white'
+                    : 'liquid-pill text-white/70 hover:text-white'
+                }`}
+              >
+                {genre}
+              </button>
+            ))}
+          </div>
+        )}
+
         {searchContext === 'library' && (
           <div className="flex flex-wrap items-center gap-2">
             {(
@@ -1462,6 +1646,26 @@ export const SearchModal: React.FC = () => {
           </section>
         )}
 
+        {searchContext === 'manga' && (
+          <section className="space-y-3">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-white/60 flex items-center gap-1.5">
+              <BookOpen className="w-3.5 h-3.5" />
+              {remoteMangaHits !== null ? 'Manga Search Results' : 'Manga Catalog'} ({mangaResults.length})
+            </h3>
+            {mangaResults.length > 0 ? (
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-3">
+                {mangaResults.slice(0, 30).map(renderMangaCard)}
+              </div>
+            ) : (
+              !loading && (
+                <div className="liquid-glass rounded-[20px] p-6 text-center text-sm text-white/60">
+                  No matching manga titles found. Press Enter to search online catalog.
+                </div>
+              )
+            )}
+          </section>
+        )}
+
         {searchContext === 'library' && (
           <div className="space-y-6">
             {libraryResults.playlists.length > 0 && (
@@ -1522,11 +1726,16 @@ export const SearchModal: React.FC = () => {
 
         {searchContext === 'all' && (
           <div className="space-y-6">
-            {!qLower && allHubHits.music.length === 0 && allHubHits.movies.length === 0 && allHubHits.tv.length === 0 && allHubHits.anime.length === 0 && (
-              <div className="liquid-glass rounded-[22px] p-6 text-center text-sm text-white/65">
-                Type a query and press Enter to search across Music, Movies & TV, Anime, Games, and Local Files.
-              </div>
-            )}
+            {!qLower &&
+              allHubHits.music.length === 0 &&
+              allHubHits.movies.length === 0 &&
+              allHubHits.tv.length === 0 &&
+              allHubHits.anime.length === 0 &&
+              allHubManga.length === 0 && (
+                <div className="liquid-glass rounded-[22px] p-6 text-center text-sm text-white/65">
+                  Type a query and press Enter to search across Music, Movies & TV, Anime, Games, Manga, and Local Files.
+                </div>
+              )}
 
             {allHubHits.music.length > 0 && (
               <section className="space-y-3">
@@ -1563,6 +1772,17 @@ export const SearchModal: React.FC = () => {
                 </h3>
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-3">
                   {allHubGames.slice(0, 10).map(renderGameCard)}
+                </div>
+              </section>
+            )}
+
+            {allHubManga.length > 0 && (
+              <section className="space-y-3">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-white/60 flex items-center gap-1.5">
+                  <BookOpen className="w-3.5 h-3.5" /> Manga
+                </h3>
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-3">
+                  {allHubManga.slice(0, 10).map(renderMangaCard)}
                 </div>
               </section>
             )}
