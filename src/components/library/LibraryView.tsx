@@ -983,6 +983,11 @@ export const LibraryView: React.FC = () => {
               return;
             }
           }
+          // Cloud entries: always download via our proxy (never expose upstream host)
+          if (entry.source === 'cloud' || entry.source === 'anondrop-cloud') {
+            void handleRedownload(entry);
+            return;
+          }
           if (entry.item) launchEntry(entry.kind, entry.item);
           else handleRedownload(entry);
         }}
@@ -995,7 +1000,7 @@ export const LibraryView: React.FC = () => {
           <div className="flex flex-wrap items-center gap-1.5">
             <KindBadge kind={entry.kind} />
             <span className="text-[10px] font-semibold uppercase px-2 py-0.5 rounded-full bg-white/10 text-white/75 shrink-0">
-              {entry.source === 'anondrop-cloud' ? 'cloud' : entry.source || 'file'}
+              {entry.source === 'anondrop-cloud' || entry.source === 'cloud' ? 'Cloud' : (entry.source || 'File')}
             </span>
             <span className="text-[11px] text-white/50 shrink-0">
               {formatRelativeTime(entry.downloadedAt)}

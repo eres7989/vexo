@@ -984,18 +984,22 @@ async function buildWatchHubPayload(): Promise<{ payload: WatchHubPayload; degra
       ? animeCategoriesRes.value
       : { newest: [], airing: [], upcoming: [], finished: [] };
   const allAnimeLatest = allAnimeLatestRes.status === 'fulfilled' ? allAnimeLatestRes.value : [];
+  const anilistSeries = animeSeriesRes.status === 'fulfilled' ? animeSeriesRes.value : [];
+  const allAnimeSeries = allAnimeSeriesRes.status === 'fulfilled' ? allAnimeSeriesRes.value : [];
 
-  const animeNewest = mergeAnimeLists([allAnimeLatest, categoryRails.newest], 24);
+  // Newest: prioritise recently-aired titles (categoryRails.newest + allAnimeLatest)
+  const animeNewest = mergeAnimeLists([categoryRails.newest, allAnimeLatest], 24);
   const animeTopAiring = mergeAnimeLists([categoryRails.airing], 20);
   const animeUpcoming = mergeAnimeLists([categoryRails.upcoming], 20);
   const animeJustFinished = mergeAnimeLists([categoryRails.finished], 20);
 
+  // Top Trending: AniList series + all-anime series data (deliberately excludes allAnimeLatest
+  // so the Top Trending rail differs from Newest)
   const anime = mergeAnimeLists(
     [
-      animeSeriesRes.status === 'fulfilled' ? animeSeriesRes.value : [],
-      allAnimeSeriesRes.status === 'fulfilled' ? allAnimeSeriesRes.value : [],
+      anilistSeries,
+      allAnimeSeries,
       animeTopAiring,
-      allAnimeLatest,
     ],
     40
   );
