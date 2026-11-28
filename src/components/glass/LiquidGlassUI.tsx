@@ -23,7 +23,10 @@ export const AdaptiveBackdrop: React.FC<{
   const isObsidian = finish === 'obsidian';
 
   return (
-    <div className="fixed inset-0 -z-10 overflow-hidden pointer-events-none select-none">
+    <div
+      className="fixed inset-0 -z-10 overflow-hidden pointer-events-none select-none"
+      style={{ transform: 'translateZ(0)', contain: 'strict' }}
+    >
       {/* Base canvas */}
       <div
         className="absolute inset-0 transition-colors duration-700"
@@ -37,30 +40,31 @@ export const AdaptiveBackdrop: React.FC<{
         <img
           src={coverUrl}
           alt=""
-          className="absolute inset-0 w-full h-full object-cover opacity-35 blur-3xl scale-125 transition-all duration-1000"
+          decoding="async"
+          className="absolute inset-0 w-full h-full object-cover opacity-30 blur-2xl scale-110 transition-opacity duration-700"
         />
       )}
 
-      {/* Dynamic mesh aura blobs (matches Music Pro red/blue & SQUARE warm glow) */}
+      {/* Dynamic mesh aura blobs (radial-gradient already feathers softly without 150px GPU blur) */}
       <div
-        className="absolute -top-24 -left-24 lg:-top-32 lg:-left-32 w-[72vw] h-[72vw] max-w-[680px] max-h-[680px] lg:max-w-none lg:max-h-none lg:w-[58vw] lg:h-[58vw] rounded-full blur-[110px] lg:blur-[140px] opacity-65 animate-mesh transition-colors duration-1000"
+        className="absolute -top-24 -left-24 lg:-top-32 lg:-left-32 w-[72vw] h-[72vw] max-w-[680px] max-h-[680px] lg:max-w-none lg:max-h-none lg:w-[58vw] lg:h-[58vw] rounded-full opacity-55 animate-mesh"
         style={{
           background: isSand
-            ? 'radial-gradient(circle, rgba(212, 184, 142, 0.52) 0%, transparent 70%)'
+            ? 'radial-gradient(circle, rgba(212, 184, 142, 0.42) 0%, transparent 68%)'
             : isObsidian
-            ? 'radial-gradient(circle, rgba(42,42,52,0.55) 0%, transparent 70%)'
-            : `radial-gradient(circle, ${palette.primary} 0%, transparent 72%)`,
+            ? 'radial-gradient(circle, rgba(42,42,52,0.45) 0%, transparent 68%)'
+            : `radial-gradient(circle, ${palette.primary} 0%, transparent 68%)`,
         }}
       />
       <div
-        className="absolute -bottom-28 -right-20 lg:-bottom-36 lg:-right-28 w-[75vw] h-[75vw] max-w-[700px] max-h-[700px] lg:max-w-none lg:max-h-none lg:w-[58vw] lg:h-[58vw] rounded-full blur-[120px] lg:blur-[150px] opacity-60 animate-mesh transition-colors duration-1000"
+        className="absolute -bottom-28 -right-20 lg:-bottom-36 lg:-right-28 w-[75vw] h-[75vw] max-w-[700px] max-h-[700px] lg:max-w-none lg:max-h-none lg:w-[58vw] lg:h-[58vw] rounded-full opacity-50 animate-mesh"
         style={{
           animationDelay: '-5s',
           background: isSand
-            ? 'radial-gradient(circle, rgba(148, 118, 82, 0.48) 0%, transparent 72%)'
+            ? 'radial-gradient(circle, rgba(148, 118, 82, 0.38) 0%, transparent 70%)'
             : isObsidian
-            ? 'radial-gradient(circle, rgba(26,26,34,0.65) 0%, transparent 72%)'
-            : `radial-gradient(circle, ${palette.secondary} 0%, transparent 72%)`,
+            ? 'radial-gradient(circle, rgba(26,26,34,0.55) 0%, transparent 70%)'
+            : `radial-gradient(circle, ${palette.secondary} 0%, transparent 70%)`,
         }}
       />
 

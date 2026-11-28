@@ -205,12 +205,6 @@
   overscroll-behavior-x: contain;
 }
 
-/* Skip offscreen layout/paint for horizontal media rails */
-main section[aria-label] {
-  content-visibility: auto;
-  contain-intrinsic-size: auto 320px;
-}
-
 /* Top 10 outlined Netflix-style rank numbers */
 .top10-stroke-num {
   font-family: var(--font-display);
