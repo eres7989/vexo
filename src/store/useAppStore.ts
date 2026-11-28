@@ -209,6 +209,38 @@ const DEFAULT_PALETTE: Palette = {
   isLight: false,
 };
 
+const MUSIC_STATE_KEY = 'vexo_music_state_v1';
+let lastSavedMusicTimeAt = 0;
+
+function readSavedMusicState(): { track: Track; currentTime: number } | null {
+  try {
+    const raw = safeStorageGet(MUSIC_STATE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { track?: Track; currentTime?: number };
+    if (!parsed?.track || typeof parsed.track.id !== 'string' || typeof parsed.track.title !== 'string') {
+      return null;
+    }
+    if (parsed.track.audioUrl?.startsWith('blob:')) return null;
+    const ct = typeof parsed.currentTime === 'number' && Number.isFinite(parsed.currentTime) && parsed.currentTime >= 0
+      ? parsed.currentTime
+      : 0;
+    return { track: parsed.track, currentTime: ct };
+  } catch {
+    return null;
+  }
+}
+
+function writeSavedMusicState(track: Track | null, currentTime = 0): void {
+  if (!track || track.source === 'synth' || track.audioUrl?.startsWith('blob:')) return;
+  safeStorageSet(
+    MUSIC_STATE_KEY,
+    JSON.stringify({
+      track,
+      currentTime: Number.isFinite(currentTime) && currentTime > 0 ? Math.floor(currentTime) : 0,
+    })
+  );
+}
+
 const VALID_TABS: readonly AppTab[] = ['music', 'cinema', 'anime', 'games', 'manga', 'library'];
 const VALID_QUALITIES: readonly AudioQuality[] = ['320k', '160k', 'auto'];
 const VALID_FINISHES: readonly GlassFinish[] = ['adaptive', 'clear', 'obsidian', 'sand'];
@@ -1039,6 +1071,7 @@ export const useAppStore = create<AppState>((set, get) => {
   const el = audioEngine.getElement();
   const initialNormalize = readBoolStorage('sq_normalize_vol', true);
   const initialStartupTab = readEnumStorage('sq_startup_tab', VALID_TABS, 'music');
+  const savedMusicState = readSavedMusicState();
   const initialHashRoute = readHashRoute();
   const initialSessionManga = (() => {
     const raw = safeSessionGet('sq_session_manga');
@@ -1115,6 +1148,11 @@ export const useAppStore = create<AppState>((set, get) => {
         currentTime: curTime,
         duration: rawDur > 0 ? rawDur : get().currentTrack?.duration || 0,
       });
+      const now = Date.now();
+      if (now - lastSavedMusicTimeAt >= 2000) {
+        lastSavedMusicTimeAt = now;
+        writeSavedMusicState(get().currentTrack, curTime);
+      }
     },
     onLoadedMetadata: (rawDur) => {
       const loadedDur = Number.isFinite(rawDur) && rawDur > 0 ? rawDur : 0;
@@ -1209,6 +1247,7 @@ export const useAppStore = create<AppState>((set, get) => {
       currentTime: 0,
       duration: track.duration || 180,
     });
+    writeSavedMusicState(track, 0);
     void get().recordActivity(track, 'music');
 
     if (shouldPopulateTrending && trendingUpNextCount < 6) {
@@ -1436,11 +1475,13 @@ export const useAppStore = create<AppState>((set, get) => {
     activePalette: DEFAULT_PALETTE,
 
     tracks: SEED_TRACKS,
-    queue: SEED_TRACKS,
-    currentTrack: SEED_TRACKS[0],
+    queue: savedMusicState?.track
+      ? [savedMusicState.track, ...SEED_TRACKS.filter((t) => t.id !== savedMusicState.track.id)]
+      : SEED_TRACKS,
+    currentTrack: savedMusicState?.track || SEED_TRACKS[0],
     isPlaying: false,
-    currentTime: 0,
-    duration: SEED_TRACKS[0].duration,
+    currentTime: savedMusicState?.currentTime || 0,
+    duration: savedMusicState?.track?.duration || SEED_TRACKS[0].duration,
     volume: 0.9,
     shuffle: false,
     repeat: false,
@@ -1771,7 +1812,12 @@ export const useAppStore = create<AppState>((set, get) => {
       isTogglingPlay = true;
       try {
         if (!audioEngine.hasActiveSource()) {
+          const resumeSec = get().currentTime;
           await get().playTrack(currentTrack);
+          if (resumeSec > 1 && get().currentTrack?.id === currentTrack.id) {
+            audioEngine.seek(resumeSec);
+            set({ currentTime: resumeSec });
+          }
           return;
         }
         const wantPlaying = audioEngine.isPaused();
@@ -2517,15 +2563,20 @@ export const useAppStore = create<AppState>((set, get) => {
           const liveTracks: Track[] = musicVal.tracks;
           const merged = [...liveTracks, ...SEED_TRACKS];
           const firstLive = liveTracks[0];
-          const shouldPromote = !get().isPlaying && get().currentTrack?.id === SEED_TRACKS[0].id;
+          const curTrack = get().currentTrack;
+          const hasSavedTrack = Boolean(savedMusicState?.track);
+          const shouldPromote = !hasSavedTrack && !get().isPlaying && curTrack?.id === SEED_TRACKS[0].id;
+          const queueList =
+            curTrack && !merged.some((t) => t.id === curTrack.id) ? [curTrack, ...merged] : merged;
           set({
             tracks: merged,
-            queue: merged,
+            queue: queueList,
             ...(shouldPromote && firstLive ? { currentTrack: firstLive, duration: firstLive.duration || 200 } : {}),
           });
-          if (shouldPromote && firstLive?.cover) {
-            void extractPaletteFromImage(firstLive.cover, firstLive.title).then((p) => {
-              if (!get().isPlaying && get().currentTrack?.id === firstLive.id) {
+          const paletteTarget = shouldPromote ? firstLive : curTrack;
+          if (paletteTarget?.cover) {
+            void extractPaletteFromImage(paletteTarget.cover, paletteTarget.title).then((p) => {
+              if (get().currentTrack?.id === paletteTarget.id) {
                 set({ activePalette: p });
               }
             });
