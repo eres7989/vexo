@@ -371,6 +371,10 @@ function parsePitbGamesHtml(html: string): GameCatalogItem[] {
     const safeHttpsPlay = toSafeHttpsUrl(rawPlay);
     const externalUrl = toSafeHttpUrl(rawPlay || rawOfficial) || toSafeHttpUrl(rawOfficial) || '';
     const thumbnail = toSafeHttpsUrl(entry.img) || FALLBACK_COVER;
+    // Skip clickbait stock-photo entries (Unsplash food/landscape images) that don't have real game artwork
+    if (!thumbnail || thumbnail === FALLBACK_COVER || thumbnail.includes('images.unsplash.com')) {
+      continue;
+    }
     const playMode: 'embed' | 'external' = isBrowser && safeHttpsPlay ? 'embed' : 'external';
 
     items.push({
