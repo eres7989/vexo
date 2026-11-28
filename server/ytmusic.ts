@@ -314,6 +314,32 @@ async function fetchJson<T>(url: string, init?: RequestInit, timeoutMs = 4500): 
   return (await res.json()) as T;
 }
 
+/**
+ * Upgrades YouTube / Google thumbnail URLs to high-resolution variants without
+ * introducing 404s on tracks that lack 1280px maxresdefault assets.
+ */
+export function upgradeYtThumbUrl(rawUrl?: string): string {
+  const url = typeof rawUrl === 'string' ? rawUrl.trim() : '';
+  if (!url) return '';
+
+  if (/(?:googleusercontent\.com|ggpht\.com)/i.test(url)) {
+    return url.replace(/(?:=w\d+-h\d+|=s\d+)[^"'\s]*$/i, '=w1200-h1200-l90-rj');
+  }
+
+  if (/(?:i\.ytimg\.com|img\.youtube\.com)/i.test(url)) {
+    return url.replace(/\/(?:mqdefault|default)\.(jpg|webp)(?:\?[^"'\s]*)?$/i, '/hqdefault.$1');
+  }
+
+  return url;
+}
+
+function upgradeWorkerTracks(tracks: YTMusicTrack[]): YTMusicTrack[] {
+  return tracks.map((track) => ({
+    ...track,
+    cover: upgradeYtThumbUrl(track.cover) || `https://i.ytimg.com/vi/${track.videoId}/hqdefault.jpg`,
+  }));
+}
+
 function normalizeTrack(
   videoId: string,
   title: string,
@@ -327,7 +353,7 @@ function normalizeTrack(
     title: title || 'Untitled Track',
     artist: artist || 'Unknown Artist',
     album: 'Music',
-    cover: thumbnail || `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+    cover: upgradeYtThumbUrl(thumbnail) || `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
     audioUrl: `/api/music/yt-stream?id=${encodeURIComponent(videoId)}`,
     duration: Number.isFinite(duration) && duration > 0 ? Math.round(duration) : 200,
     source: 'ytmusic',
@@ -405,7 +431,7 @@ export async function searchYTMusic(query: string): Promise<YTMusicTrack[]> {
   try {
     const pyRes = await callPythonWorker<{ tracks?: YTMusicTrack[] }>({ action: 'search', query: q }, 6000);
     if (pyRes.tracks && pyRes.tracks.length > 0) {
-      const singles = filterSingleTracks(pyRes.tracks);
+      const singles = filterSingleTracks(upgradeWorkerTracks(pyRes.tracks));
       recordYtTrackMeta(singles);
       if (singles.length > 0) return singles;
     }
@@ -434,7 +460,9 @@ export async function getYTMusicTrending(): Promise<YTMusicTrack[]> {
   try {
     const pyRes = await callPythonWorker<{ tracks?: YTMusicTrack[] }>({ action: 'charts' }, 7000);
     if (pyRes.tracks && pyRes.tracks.length > 0) {
-      chartSingles = filterSingleTracks(pyRes.tracks).filter((t) => Number(t.duration) <= 600);
+      chartSingles = filterSingleTracks(upgradeWorkerTracks(pyRes.tracks)).filter(
+        (t) => Number(t.duration) <= 600
+      );
       recordYtTrackMeta(chartSingles);
       if (chartSingles.length >= 4) {
         trendingCache = { tracks: chartSingles, expiresAt: Date.now() + TRENDING_TTL };
@@ -1025,7 +1053,7 @@ function buildOfficialVideoResult(
     videoId: cleanId,
     title: title.trim() || 'Official Music Video',
     channel: channel.trim() || 'YouTube',
-    thumbnail: thumbnail?.trim() || `https://i.ytimg.com/vi/${cleanId}/hqdefault.jpg`,
+    thumbnail: upgradeYtThumbUrl(thumbnail) || `https://i.ytimg.com/vi/${cleanId}/hqdefault.jpg`,
     streamUrl: `/api/music/yt-video-stream?id=${encodedId}`,
     embedUrl:
       `https://www.youtube.com/embed/${encodedId}` +

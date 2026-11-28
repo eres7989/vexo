@@ -22,10 +22,14 @@ const MANGADEX_ORIGIN = 'https://mangadex.org/';
 const WEEBCENTRAL_ORIGIN = 'https://weebcentral.com/';
 const MANGAKATANA_ORIGIN = 'https://mangakatana.com/';
 const WEBTOONCLUB_ORIGIN = 'https://webtoonclub.com/';
+const ANILIST_GRAPHQL_URL = 'https://graphql.anilist.co';
+const ANILIST_ORIGIN = 'https://anilist.co/';
 const DEFAULT_UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36';
 
 const UPSTREAM_TIMEOUT_MS = 8000;
+const ANILIST_ENRICH_TIMEOUT_MS = 3500;
+const ANILIST_ENRICH_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
 const CACHE_TTL_MS = 20 * 60 * 1000; // 20 minutes
 const PAGES_CACHE_TTL_MS = 10 * 60 * 1000; // 10 minutes (< MangaDex 15m at-home token window)
 const MAX_CACHE_ENTRIES = 200;
@@ -40,6 +44,7 @@ const ALLOWED_IMAGE_EXACT_HOSTS = new Set([
   'weebcentral.com',
   'mangakatana.com',
   'webtoonclub.com',
+  's4.anilist.co',
 ]);
 
 const ALLOWED_IMAGE_SUFFIXES = [
@@ -50,6 +55,7 @@ const ALLOWED_IMAGE_SUFFIXES = [
   '.leanbox.us',
   '.lastation.us',
   '.mangakatana.com',
+  '.anilist.co',
 ];
 
 const ALLOWED_UPSTREAM_HOSTS = new Set([
@@ -62,6 +68,7 @@ const ALLOWED_UPSTREAM_HOSTS = new Set([
   'www.mangakatana.com',
   'webtoonclub.com',
   'www.webtoonclub.com',
+  'graphql.anilist.co',
 ]);
 
 class DisallowedMangaHostError extends SsrfBlockedError {}
@@ -187,6 +194,9 @@ function resolveSafeReferer(rawRef: string, targetHost: string): string {
   }
   if (lowerHost.includes('webtoonclub')) {
     return WEBTOONCLUB_ORIGIN;
+  }
+  if (lowerHost.includes('anilist')) {
+    return ANILIST_ORIGIN;
   }
   return `${MANGAPILL_ORIGIN}/`;
 }
@@ -637,7 +647,7 @@ function buildMangaDexCover(entity: MangaDexMangaEntity): string {
   const coverRel = entity.relationships?.find((r) => r.type === 'cover_art');
   const fileName = coverRel?.attributes?.fileName;
   if (!fileName) return '';
-  const rawCover = `https://uploads.mangadex.org/covers/${entity.id}/${fileName}.512.jpg`;
+  const rawCover = `https://uploads.mangadex.org/covers/${entity.id}/${fileName}`;
   return wrapMangaImageUrl(rawCover, MANGADEX_ORIGIN);
 }
 
@@ -875,6 +885,246 @@ function normalizeTitleKey(title: string): string {
   return alnum || title.toLowerCase().trim();
 }
 
+const MATURE_MANGA_GENRES = new Set([
+  'ecchi',
+  'hentai',
+  'adult',
+  'smut',
+  'mature',
+  'erotica',
+  'harem',
+  'yaoi',
+  'yuri',
+  'pornhwa',
+  'nsfw',
+]);
+
+function sanitizeItemGenres(genres: string[]): string[] {
+  const seen = new Set<string>();
+  const clean: string[] = [];
+  for (const raw of genres) {
+    const trimmed = cleanText(raw);
+    if (!trimmed) continue;
+    const lower = trimmed.toLowerCase();
+    if (MATURE_MANGA_GENRES.has(lower)) continue;
+    const normalized = lower === 'sci-fi' || lower === 'scifi' ? 'Sci-Fi' : trimmed;
+    const key = normalized.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    clean.push(normalized);
+  }
+  return clean;
+}
+
+interface AniListMangaMeta {
+  coverExtraLarge?: string;
+  bannerImage?: string;
+  genres: string[];
+}
+
+interface AniListMediaNode {
+  title?: { romaji?: string | null; english?: string | null } | null;
+  synonyms?: Array<string | null> | null;
+  genres?: Array<string | null> | null;
+  coverImage?: { extraLarge?: string | null; large?: string | null } | null;
+  bannerImage?: string | null;
+}
+
+const ANILIST_MANGA_ENRICH_QUERY = `
+  query {
+    trending: Page(page: 1, perPage: 20) {
+      media(type: MANGA, sort: TRENDING_DESC, isAdult: false) {
+        title { romaji english }
+        synonyms
+        genres
+        coverImage { extraLarge large }
+        bannerImage
+      }
+    }
+    popular: Page(page: 1, perPage: 20) {
+      media(type: MANGA, sort: POPULARITY_DESC, isAdult: false) {
+        title { romaji english }
+        synonyms
+        genres
+        coverImage { extraLarge large }
+        bannerImage
+      }
+    }
+  }
+`;
+
+let aniListEnrichCache: { map: Map<string, AniListMangaMeta>; expiresAt: number } | null = null;
+let aniListEnrichInflight: Promise<Map<string, AniListMangaMeta>> | null = null;
+
+function sanitizeAniListMediaUrl(raw: string | null | undefined): string | undefined {
+  const val = (raw || '').trim();
+  if (!val) return undefined;
+  try {
+    const parsed = new URL(val);
+    if (parsed.protocol !== 'https:') return undefined;
+    if (!isAllowedMangaImageHostname(parsed.hostname)) return undefined;
+    return parsed.toString();
+  } catch {
+    return undefined;
+  }
+}
+
+async function getAniListMangaHdMap(): Promise<Map<string, AniListMangaMeta>> {
+  const now = Date.now();
+  if (aniListEnrichCache && aniListEnrichCache.expiresAt > now) {
+    return aniListEnrichCache.map;
+  }
+  if (aniListEnrichInflight) {
+    return aniListEnrichInflight;
+  }
+
+  aniListEnrichInflight = (async () => {
+    try {
+      const { response } = await fetchWithSafeRedirectsDetailed(
+        ANILIST_GRAPHQL_URL,
+        {
+          method: 'POST',
+          headers: {
+            'User-Agent': 'SQUARE-Media-Hub/1.0',
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+          },
+          body: JSON.stringify({ query: ANILIST_MANGA_ENRICH_QUERY }),
+          signal: AbortSignal.timeout(ANILIST_ENRICH_TIMEOUT_MS),
+        },
+        3,
+        assertAllowedUpstreamUrl
+      );
+
+      if (!response.ok) {
+        await response.body?.cancel().catch(() => {});
+        return aniListEnrichCache?.map ?? new Map<string, AniListMangaMeta>();
+      }
+
+      const json = (await response.json()) as {
+        data?: {
+          trending?: { media?: AniListMediaNode[] };
+          popular?: { media?: AniListMediaNode[] };
+        };
+      };
+
+      const nodes = [
+        ...(Array.isArray(json.data?.trending?.media) ? json.data.trending.media : []),
+        ...(Array.isArray(json.data?.popular?.media) ? json.data.popular.media : []),
+      ];
+
+      const map = new Map<string, AniListMangaMeta>();
+      for (const node of nodes) {
+        if (!node) continue;
+        const coverExtraLarge = sanitizeAniListMediaUrl(
+          node.coverImage?.extraLarge || node.coverImage?.large
+        );
+        const bannerImage = sanitizeAniListMediaUrl(node.bannerImage);
+        if (!coverExtraLarge && !bannerImage) continue;
+
+        const cleanGenres = (node.genres || [])
+          .map((g) => (typeof g === 'string' ? cleanText(g) : ''))
+          .filter((g) => g.length > 0 && !MATURE_MANGA_GENRES.has(g.toLowerCase()));
+
+        const meta: AniListMangaMeta = {
+          coverExtraLarge,
+          bannerImage,
+          genres: cleanGenres,
+        };
+
+        const titleCandidates = [
+          node.title?.english,
+          node.title?.romaji,
+          ...(Array.isArray(node.synonyms) ? node.synonyms : []),
+        ];
+        for (const rawTitle of titleCandidates) {
+          if (typeof rawTitle !== 'string') continue;
+          const clean = cleanText(rawTitle);
+          if (!clean) continue;
+          const key = normalizeTitleKey(clean);
+          if (key.length < 3) continue;
+          const existing = map.get(key);
+          if (!existing) {
+            map.set(key, meta);
+          } else if (!existing.bannerImage && meta.bannerImage) {
+            map.set(key, {
+              coverExtraLarge: existing.coverExtraLarge || meta.coverExtraLarge,
+              bannerImage: meta.bannerImage,
+              genres: existing.genres.length > 0 ? existing.genres : meta.genres,
+            });
+          }
+        }
+      }
+
+      if (map.size > 0) {
+        aniListEnrichCache = { map, expiresAt: Date.now() + ANILIST_ENRICH_TTL_MS };
+      }
+      return map;
+    } catch {
+      return aniListEnrichCache?.map ?? new Map<string, AniListMangaMeta>();
+    } finally {
+      aniListEnrichInflight = null;
+    }
+  })();
+
+  return aniListEnrichInflight;
+}
+
+export async function enrichTopMangaWithAniListHD(items: MangaItem[]): Promise<MangaItem[]> {
+  if (!Array.isArray(items) || items.length === 0) return items;
+
+  try {
+    const hdMap = await getAniListMangaHdMap();
+    if (hdMap.size === 0) return items;
+
+    const enrichLimit = Math.min(items.length, 12);
+    return items.map((item, idx) => {
+      if (idx >= enrichLimit) return item;
+      const key = normalizeTitleKey(item.title);
+      if (!key) return item;
+      const meta = hdMap.get(key);
+      if (!meta) return item;
+
+      const shouldUpgradeCover =
+        Boolean(meta.coverExtraLarge) &&
+        (!item.cover ||
+          scoreCoverQuality(item.cover) < 2 ||
+          item.source === 'mangapill' ||
+          item.source === 'mangakatana');
+
+      const nextCover = shouldUpgradeCover && meta.coverExtraLarge ? meta.coverExtraLarge : item.cover;
+      const nextBanner = meta.bannerImage
+        ? meta.bannerImage
+        : shouldUpgradeCover && (!item.banner || item.banner === item.cover)
+        ? nextCover
+        : item.banner;
+
+      const nextGenres = sanitizeItemGenres(
+        item.genres.length === 0 && meta.genres.length > 0
+          ? meta.genres.slice(0, 5)
+          : item.genres
+      );
+
+      if (
+        nextCover === item.cover &&
+        nextBanner === item.banner &&
+        nextGenres === item.genres
+      ) {
+        return item;
+      }
+
+      return {
+        ...item,
+        cover: nextCover,
+        banner: nextBanner,
+        genres: nextGenres,
+      };
+    });
+  } catch {
+    return items;
+  }
+}
+
 function scoreCoverQuality(cover: string): number {
   if (!cover) return 0;
   let decoded = cover;
@@ -1052,6 +1302,11 @@ export async function getMangaCatalog(
   }
 
   if (items.length > 0) {
+    items = await enrichTopMangaWithAniListHD(items);
+    items = items.map((item) => ({
+      ...item,
+      genres: sanitizeItemGenres(item.genres),
+    }));
     catalogCache.set(cacheKey, items);
   }
   return items;

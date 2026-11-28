@@ -466,14 +466,12 @@ function mapCinemetaSeriesToCinemaItem(m: any): CinemaItem {
   const yearNum = yearStr ? Number(yearStr) : undefined;
   const year = yearNum && Number.isFinite(yearNum) ? yearNum : undefined;
   const rating = m.imdbRating ? `${m.imdbRating} ★` : 'HD';
-  const poster = String(m.poster || '/covers/cover-fallback.svg').replace(
-    '/poster/small/',
-    '/poster/medium/'
-  );
-  const banner = String(m.background || poster).replace(
-    '/background/small/',
-    '/background/medium/'
-  );
+  const poster = String(m.poster || '/covers/cover-fallback.svg')
+    .replace('/poster/small/', '/poster/large/')
+    .replace('/poster/medium/', '/poster/large/');
+  const banner = String(m.background || poster)
+    .replace('/background/small/', '/background/large/')
+    .replace('/background/medium/', '/background/large/');
   const trailerYoutubeId =
     Array.isArray(m.trailers) && m.trailers[0]?.source
       ? String(m.trailers[0].source)

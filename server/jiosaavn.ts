@@ -52,7 +52,7 @@ function mapResults(results: any[]) {
     title: decodeEntities(x.song || x.title || 'Untitled'),
     artist: decodeEntities(x.primary_artists || x.singers || 'Unknown Artist'),
     album: decodeEntities(x.album || 'Single'),
-    cover: String(x.image || '').replace('150x150', '500x500'),
+    cover: String(x.image || '').replace(/(?:50x50|150x150)/g, '500x500'),
     audioUrl: `/api/music/saavn-stream?enc=${encodeURIComponent(x.encrypted_media_url)}`,
     duration: Number(x.duration || 200),
     year: x.year ? Number(x.year) : undefined,

@@ -292,7 +292,7 @@ async function buildDiscoverTracks(q: string): Promise<unknown[]> {
         artist: t.user?.name || 'Unknown Artist',
         artistId: t.user?.id ? `audius-artist-${t.user.id}` : undefined,
         album: t.mood || 'Audius Stream',
-        cover: t.artwork?.['480x480'] || t.artwork?.['150x150'] || '',
+        cover: t.artwork?.['1000x1000'] || t.artwork?.['480x480'] || t.artwork?.['150x150'] || '',
         audioUrl: `${host}/v1/tracks/${t.id}/stream?app_name=SQUARE_GLASS`,
         duration: Number(t.duration || 180),
         source: 'audius',
@@ -1043,6 +1043,18 @@ const TMDB_GENRES: Record<number, string> = {
   10765: 'Sci-Fi & Fantasy', 10766: 'Soap', 10767: 'Talk', 10768: 'War & Politics',
 };
 
+function upgradeMetahubPosterUrl(rawUrl?: string): string {
+  return String(rawUrl || '')
+    .replace('/poster/small/', '/poster/large/')
+    .replace('/poster/medium/', '/poster/large/');
+}
+
+function upgradeMetahubBannerUrl(rawUrl?: string): string {
+  return String(rawUrl || '')
+    .replace('/background/small/', '/background/large/')
+    .replace('/background/medium/', '/background/large/');
+}
+
 async function fetchTMDB(url: string): Promise<any> {
   if (!TMDB_BEARER_TOKEN) {
     throw new Error('TMDB not configured');
@@ -1116,7 +1128,7 @@ app.get('/api/movies/catalog', async (req, res) => {
               title: m.title || m.original_title || 'Movie',
               subtitle: `${yearStr ? `${yearStr} • ` : ''}${ratingStr} • HD Stream`,
               poster: m.poster_path
-                ? `https://image.tmdb.org/t/p/w500${m.poster_path}`
+                ? `https://image.tmdb.org/t/p/w780${m.poster_path}`
                 : '/covers/cover-fallback.svg',
               banner: m.backdrop_path
                 ? `https://image.tmdb.org/t/p/original${m.backdrop_path}`
@@ -1179,8 +1191,8 @@ app.get('/api/movies/catalog', async (req, res) => {
         const yearStr = String(m.year || m.releaseInfo || '').slice(0, 4);
         const yearNum = yearStr ? Number(yearStr) : undefined;
         const ratingStr = m.imdbRating ? `${m.imdbRating} ★` : 'HD';
-        const posterUrl = String(m.poster || '').replace('/poster/small/', '/poster/medium/');
-        const bannerUrl = String(m.background || posterUrl).replace('/background/small/', '/background/medium/');
+        const posterUrl = upgradeMetahubPosterUrl(m.poster);
+        const bannerUrl = upgradeMetahubBannerUrl(m.background || posterUrl);
         const trailerYt = Array.isArray(m.trailers) && m.trailers[0]?.source ? String(m.trailers[0].source) : undefined;
         const tmdbNumeric = m.moviedb_id ? Number(m.moviedb_id) : undefined;
         const imdbId = typeof m.id === 'string' && m.id.startsWith('tt') ? m.id : undefined;
@@ -1301,7 +1313,7 @@ app.get('/api/cinema/resolve-tmdb', async (req, res) => {
           tmdbId: hit.id,
           title: hit.title || hit.name,
           year: (hit.release_date || hit.first_air_date || '').slice(0, 4),
-          poster: hit.poster_path ? `https://image.tmdb.org/t/p/w500${hit.poster_path}` : undefined,
+          poster: hit.poster_path ? `https://image.tmdb.org/t/p/w780${hit.poster_path}` : undefined,
           banner: hit.backdrop_path ? `https://image.tmdb.org/t/p/original${hit.backdrop_path}` : undefined,
           overview: hit.overview,
         });
@@ -1344,8 +1356,8 @@ app.get('/api/cinema/resolve-tmdb', async (req, res) => {
           imdbId,
           title: hit.name,
           year: String(hit.year || hit.releaseInfo || '').slice(0, 4),
-          poster: hit.poster ? String(hit.poster).replace('/poster/small/', '/poster/medium/') : undefined,
-          banner: hit.background ? String(hit.background).replace('/background/small/', '/background/medium/') : undefined,
+          poster: hit.poster ? upgradeMetahubPosterUrl(hit.poster) : undefined,
+          banner: hit.background ? upgradeMetahubBannerUrl(hit.background) : undefined,
           overview: hit.description,
         });
         return;

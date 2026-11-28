@@ -30,6 +30,37 @@ const DEFAULT_GENRES = [
 const HERO_ROTATION_MS = 7500;
 const SEARCH_DEBOUNCE_MS = 320;
 
+const BLOCKED_MATURE_GENRES = new Set([
+  'ecchi',
+  'hentai',
+  'adult',
+  'mature',
+  'smut',
+  'erotica',
+  'harem',
+  'yaoi',
+  'yuri',
+  'pornhwa',
+  'nsfw',
+  'r18',
+  '18+',
+]);
+
+function getCleanSfwGenres(genres?: string[]): string[] {
+  if (!Array.isArray(genres) || genres.length === 0) return [];
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const raw of genres) {
+    const clean = raw.trim();
+    if (!clean) continue;
+    const key = clean.toLowerCase();
+    if (BLOCKED_MATURE_GENRES.has(key) || seen.has(key)) continue;
+    seen.add(key);
+    result.push(clean);
+  }
+  return result;
+}
+
 function formatChapterBadge(latestChapter?: string): string | null {
   const raw = (latestChapter || '').trim();
   if (!raw) return null;
@@ -64,6 +95,7 @@ const MangaPosterCard: React.FC<MangaPosterCardProps> = ({
   className = '',
 }) => {
   const chapterBadge = formatChapterBadge(item.latestChapter);
+  const sfwGenres = getCleanSfwGenres(item.genres);
 
   if (variant === 'featured') {
     return (
@@ -75,7 +107,7 @@ const MangaPosterCard: React.FC<MangaPosterCardProps> = ({
         <MediaImage
           src={item.banner || item.cover}
           alt={item.title}
-          className="w-full h-full object-cover group-hover:scale-105 transition duration-500"
+          className="w-full h-full object-cover object-center group-hover:scale-105 transition duration-500"
         />
         <div className="absolute inset-0 bg-gradient-to-t from-black/92 via-black/40 to-black/15" />
 
@@ -97,8 +129,8 @@ const MangaPosterCard: React.FC<MangaPosterCardProps> = ({
             </p>
             <div className="flex items-center gap-2 text-xs text-white/75 truncate">
               {chapterBadge && <span className="text-amber-300 font-bold">{chapterBadge}</span>}
-              {chapterBadge && item.genres?.[0] && <span>•</span>}
-              {item.genres?.[0] && <span className="truncate text-white/65">{item.genres[0]}</span>}
+              {chapterBadge && sfwGenres[0] && <span>•</span>}
+              {sfwGenres[0] && <span className="truncate text-white/65">{sfwGenres[0]}</span>}
             </div>
           </div>
 
@@ -119,7 +151,7 @@ const MangaPosterCard: React.FC<MangaPosterCardProps> = ({
       <MediaImage
         src={item.cover}
         alt={item.title}
-        className="w-full h-full object-cover group-hover:scale-105 transition duration-500"
+        className="w-full h-full object-cover object-center group-hover:scale-105 transition duration-500"
       />
       <div className="absolute inset-0 bg-gradient-to-t from-black/88 via-black/15 to-transparent opacity-95" />
 
@@ -140,8 +172,8 @@ const MangaPosterCard: React.FC<MangaPosterCardProps> = ({
           {item.title}
         </p>
         <p className="text-[10px] text-white/60 truncate">
-          {item.genres?.length
-            ? item.genres.slice(0, 2).join(' • ')
+          {sfwGenres.length > 0
+            ? sfwGenres.slice(0, 2).join(' • ')
             : chapterBadge || 'Manga Series'}
         </p>
       </div>
@@ -218,6 +250,7 @@ const MangaRail: React.FC<MangaRailProps> = ({
           }
 
           if (variant === 'top10') {
+            const topSfwGenres = getCleanSfwGenres(item.genres);
             return (
               <button
                 key={`${title}-${item.id}`}
@@ -229,7 +262,7 @@ const MangaRail: React.FC<MangaRailProps> = ({
                   <MediaImage
                     src={item.cover}
                     alt={item.title}
-                    className="w-full h-full object-cover group-hover:scale-105 transition duration-500"
+                    className="w-full h-full object-cover object-center group-hover:scale-105 transition duration-500"
                   />
                   <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/20 to-transparent" />
 
@@ -238,7 +271,7 @@ const MangaRail: React.FC<MangaRailProps> = ({
                       {item.title}
                     </p>
                     <p className="text-[10px] text-white/65 truncate mt-0.5">
-                      {[chapterBadge, item.genres?.[0]].filter(Boolean).join(' · ') || 'Top Manga'}
+                      {[chapterBadge, topSfwGenres[0]].filter(Boolean).join(' · ') || 'Top Manga'}
                     </p>
                   </div>
                 </div>
@@ -449,13 +482,13 @@ export const MangaHubView: React.FC = () => {
   const isSearchMode = Boolean(submittedQuery) || selectedGenre !== 'All';
 
   const genreOptions = useMemo(() => {
-    const known = new Set<string>(DEFAULT_GENRES);
+    const knownLower = new Set<string>(DEFAULT_GENRES.map((g) => g.toLowerCase()));
     const extras: string[] = [];
     for (const item of baseCatalog) {
-      for (const g of item.genres || []) {
-        const clean = g.trim();
-        if (clean && !known.has(clean)) {
-          known.add(clean);
+      for (const clean of getCleanSfwGenres(item.genres)) {
+        const key = clean.toLowerCase();
+        if (!knownLower.has(key)) {
+          knownLower.add(key);
           extras.push(clean);
         }
       }
@@ -469,12 +502,25 @@ export const MangaHubView: React.FC = () => {
   );
 
   const heroSlides = useMemo(() => {
-    const withBanner = baseCatalog.filter((item) => Boolean(item.banner || item.cover));
-    return (withBanner.length > 0 ? withBanner : baseCatalog).slice(0, 5);
+    const dedicated = baseCatalog.filter(
+      (item) => Boolean(item.banner && item.banner !== item.cover)
+    );
+    const rest = baseCatalog.filter(
+      (item) => !(item.banner && item.banner !== item.cover) && Boolean(item.cover)
+    );
+    const combined = [...dedicated, ...rest];
+    return (combined.length > 0 ? combined : baseCatalog).slice(0, 5);
   }, [baseCatalog]);
 
   const safeHeroIndex = heroSlides.length > 0 ? heroIndex % heroSlides.length : 0;
   const activeHero = heroSlides[safeHeroIndex] ?? null;
+  const hasDedicatedBanner = Boolean(
+    activeHero?.banner && activeHero.banner !== activeHero.cover
+  );
+  const activeHeroGenres = useMemo(
+    () => getCleanSfwGenres(activeHero?.genres),
+    [activeHero?.genres]
+  );
 
   useEffect(() => {
     if (
@@ -550,20 +596,25 @@ export const MangaHubView: React.FC = () => {
           {/* Full-bleed crossfading backdrop */}
           {heroSlides.map((slide, idx) => {
             const isCurrent = idx === safeHeroIndex;
+            const slideHasDedicatedBanner = Boolean(slide.banner && slide.banner !== slide.cover);
             return (
               <div
                 key={slide.id}
                 aria-hidden={!isCurrent}
-                className={`absolute inset-0 transition-opacity duration-700 ease-out ${
+                className={`absolute inset-0 bg-[#09090c] transition-opacity duration-700 ease-out ${
                   isCurrent ? 'opacity-100 z-0' : 'opacity-0 z-0 pointer-events-none'
                 }`}
               >
                 <MediaImage
-                  src={slide.banner || slide.cover}
+                  src={slideHasDedicatedBanner ? slide.banner : slide.cover}
                   alt={slide.title}
-                  className={`w-full h-full object-cover object-[50%_22%] transition-transform duration-[7500ms] ease-out ${
-                    isCurrent && !prefersReducedMotion ? 'scale-[1.03]' : 'scale-100'
-                  }`}
+                  className={
+                    slideHasDedicatedBanner
+                      ? `w-full h-full object-cover object-center transition-transform duration-[7500ms] ease-out ${
+                          isCurrent && !prefersReducedMotion ? 'scale-[1.03]' : 'scale-100'
+                        }`
+                      : 'w-full h-full object-cover object-center blur-2xl scale-110 opacity-45'
+                  }
                 />
               </div>
             );
@@ -587,7 +638,7 @@ export const MangaHubView: React.FC = () => {
             className="absolute inset-x-0 top-0 h-28 md:h-36 z-[1] pointer-events-none bg-gradient-to-b from-[#09090c]/70 via-[#09090c]/25 to-transparent"
           />
 
-          {/* Bottom-Left Typography & CTA Stack */}
+          {/* Bottom-Left Typography & CTA Stack + Crisp Portrait Key-Art Card when no widescreen banner */}
           <div className="relative z-10 w-full px-4 sm:px-6 lg:px-10 xl:px-12 2xl:px-16 pb-10 md:pb-14 pt-28 md:pt-36 flex flex-col md:flex-row md:items-end justify-between gap-6">
             <div className="max-w-2xl space-y-3.5">
               <h1 className="text-4xl sm:text-5xl lg:text-6xl font-black uppercase tracking-tight leading-[0.95] text-white drop-shadow-2xl line-clamp-2">
@@ -602,10 +653,10 @@ export const MangaHubView: React.FC = () => {
                     <span className="text-emerald-400 font-semibold">{activeHero.status}</span>
                   </>
                 )}
-                {activeHero.genres?.length > 0 && (
+                {activeHeroGenres.length > 0 && (
                   <>
                     <span className="text-white/40">•</span>
-                    <span>{activeHero.genres.slice(0, 3).join(' · ')}</span>
+                    <span>{activeHeroGenres.slice(0, 3).join(' · ')}</span>
                   </>
                 )}
                 {formatChapterBadge(activeHero.latestChapter) && (
@@ -636,27 +687,39 @@ export const MangaHubView: React.FC = () => {
               </div>
             </div>
 
-            {heroSlides.length > 1 && (
-              <div className="flex items-center gap-1.5 self-start md:self-end pb-1">
-                {heroSlides.map((slide, idx) => {
-                  const isCurrent = idx === safeHeroIndex;
-                  return (
-                    <button
-                      key={slide.id}
-                      type="button"
-                      onClick={() => {
-                        setHeroIndex(idx);
-                        setHeroPaused(true);
-                      }}
-                      aria-label={`Show featured manga ${idx + 1}: ${slide.title}`}
-                      className={`h-1.5 rounded-full transition-all duration-300 cursor-pointer ${
-                        isCurrent ? 'w-7 bg-white' : 'w-2.5 bg-white/35 hover:bg-white/65'
-                      }`}
-                    />
-                  );
-                })}
-              </div>
-            )}
+            <div className="flex flex-col items-start md:items-end gap-4 shrink-0 self-start md:self-end">
+              {!hasDedicatedBanner && activeHero.cover && (
+                <div className="hidden md:block w-44 lg:w-52 aspect-[2/3] rounded-2xl overflow-hidden shadow-2xl border border-white/15 bg-white/5">
+                  <MediaImage
+                    src={activeHero.cover}
+                    alt={`${activeHero.title} cover art`}
+                    className="w-full h-full object-cover object-center"
+                  />
+                </div>
+              )}
+
+              {heroSlides.length > 1 && (
+                <div className="flex items-center gap-1.5 pb-1">
+                  {heroSlides.map((slide, idx) => {
+                    const isCurrent = idx === safeHeroIndex;
+                    return (
+                      <button
+                        key={slide.id}
+                        type="button"
+                        onClick={() => {
+                          setHeroIndex(idx);
+                          setHeroPaused(true);
+                        }}
+                        aria-label={`Show featured manga ${idx + 1}: ${slide.title}`}
+                        className={`h-1.5 rounded-full transition-all duration-300 cursor-pointer ${
+                          isCurrent ? 'w-7 bg-white' : 'w-2.5 bg-white/35 hover:bg-white/65'
+                        }`}
+                      />
+                    );
+                  })}
+                </div>
+              )}
+            </div>
           </div>
         </section>
       )}

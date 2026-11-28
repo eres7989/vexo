@@ -329,7 +329,7 @@ async function queryItunesCover(term: string, kind: 'track' | 'album'): Promise<
     const json = (await res.json()) as { results?: any[] };
     const art = json.results?.[0]?.artworkUrl100;
     if (typeof art === 'string' && art.startsWith('http')) {
-      return art.replace(/100x100bb/g, '600x600bb');
+      return art.replace(/\d+x\d+bb/g, '1000x1000bb');
     }
   } catch {
     // ignore upstream failure
@@ -385,13 +385,21 @@ async function queryMusicBrainzCover(title: string, artist: string): Promise<str
     const mbid = json.releases?.[0]?.id;
     if (!mbid) return null;
 
-    const caaUrl = `https://coverartarchive.org/release/${encodeURIComponent(mbid)}/front-500`;
-    const caaRes = await fetch(caaUrl, {
-      method: 'HEAD',
-      signal: AbortSignal.timeout(2000),
-    });
-    if (caaRes.ok) {
-      return caaRes.url || caaUrl;
+    const baseCaaUrl = `https://coverartarchive.org/release/${encodeURIComponent(mbid)}`;
+    for (const sizeVariant of ['front-1200', 'front-500']) {
+      try {
+        const caaUrl = `${baseCaaUrl}/${sizeVariant}`;
+        const caaRes = await fetch(caaUrl, {
+          method: 'HEAD',
+          signal: AbortSignal.timeout(2000),
+        });
+        if (caaRes.ok) {
+          return caaRes.url || caaUrl;
+        }
+        await caaRes.body?.cancel().catch(() => {});
+      } catch {
+        // try next Cover Art Archive resolution
+      }
     }
   } catch {
     // ignore upstream failure

@@ -30,8 +30,9 @@ const WC_CHAPTER_ID_RE = /^[a-zA-Z0-9_-]{8,48}$/;
 const STRICT_SLUG_RE = /^[a-z0-9._-]+$/;
 
 const NSFW_TOKEN_RE =
-  /(?:^|[^a-z0-9+])(adult|mature|smut|erotica|hentai|pornhwa|nsfw|ecchi|18\+|18-plus|r18|r-18|pervert|milf|incest|ntr|uncensored)(?:$|[^a-z0-9+])/i;
-const NSFW_EXACT_SUBSTR_RE = /(?:hentai|pornhwa|erotica|uncensored|nsfw|18\+)/i;
+  /(?:^|[^a-z0-9+])(adult|mature|smut|erotica|erotic|hentai|pornhwa|nsfw|ecchi|harem|yaoi|yuri|lewd|steamy|18\+|18-plus|r18|r-18|pervert|milf|incest|ntr|uncensored|mom-swap|swap-pact|stepmom|step-mom|stepsis|step-sis)(?:$|[^a-z0-9+])/i;
+const NSFW_EXACT_SUBSTR_RE =
+  /(?:hentai|pornhwa|erotica|uncensored|nsfw|18\+|ecchi|smut|milf|mom[-_\s]?swap|swap[-_\s]?pact|stepmom)/i;
 
 function isSafeSegment(value: string, pattern: RegExp = STRICT_SLUG_RE): boolean {
   return (
@@ -57,13 +58,41 @@ function resolveAbsUrl(raw: string | undefined, baseOrigin: string): string {
 function pickSrcsetUrl(rawSrcset: string | undefined, baseOrigin: string): string {
   const val = (rawSrcset || '').trim();
   if (!val) return '';
-  const candidates = val
+  const entries = val
     .split(',')
-    .map((part) => part.trim().split(/\s+/)[0])
-    .filter(Boolean);
-  if (candidates.length === 0) return '';
-  // Prefer higher-resolution entry (often listed last, e.g. 600w vs 300w)
-  return resolveAbsUrl(candidates[candidates.length - 1], baseOrigin);
+    .map((part, idx) => {
+      const tokens = part.trim().split(/\s+/).filter(Boolean);
+      if (tokens.length === 0) return null;
+      const url = resolveAbsUrl(tokens[0], baseOrigin);
+      if (!url) return null;
+      const descriptor = tokens[1] || '';
+      const widthMatch = /^(\d+)w$/i.exec(descriptor);
+      const densityMatch = /^(\d+(?:\.\d+)?)x$/i.exec(descriptor);
+      const score = widthMatch
+        ? Number(widthMatch[1])
+        : densityMatch
+        ? Number(densityMatch[1]) * 1000
+        : 0;
+      return { url, score, idx };
+    })
+    .filter((entry): entry is { url: string; score: number; idx: number } => entry !== null);
+
+  if (entries.length === 0) return '';
+  entries.sort((a, b) => (b.score !== a.score ? b.score - a.score : b.idx - a.idx));
+  return entries[0].url;
+}
+
+function upgradeWeebCentralCoverUrl(rawUrl: string): string {
+  if (!rawUrl) return '';
+  return rawUrl.replace(/\/cover\/small\//i, '/cover/normal/');
+}
+
+function upgradeWebtoonClubCoverUrl(rawUrl: string): string {
+  if (!rawUrl) return '';
+  return rawUrl.replace(
+    /(\/uploads\/covers\/[^/?#]+)_thumb\.(webp|jpe?g|png)(?=[?#]|$)/i,
+    '$1.$2'
+  );
 }
 
 function buildSortedChapters(rawChapters: RawChapterEntry[]): MangaChapter[] {
@@ -103,7 +132,7 @@ function buildSortedChapters(rawChapters: RawChapterEntry[]): MangaChapter[] {
 function toWeebCentralTag(rawGenre: string): string {
   const lower = rawGenre.trim().toLowerCase();
   if (!lower) return '';
-  if (lower === 'sci-fi' || lower === 'scifi') return 'Sci-fi';
+  if (lower === 'sci-fi' || lower === 'scifi') return 'Sci-Fi';
   return lower
     .split(/\s+/)
     .map((word, idx) => {
@@ -262,10 +291,11 @@ export function createMangaProviders(deps: MangaProviderDeps) {
         ? link.find('source[srcset]').first()
         : card.find('source[srcset]').first();
 
-      const rawImg =
-        resolveAbsUrl(imgEl.attr('src') || imgEl.attr('data-src'), WEEBCENTRAL_ORIGIN) ||
+      const rawImg = upgradeWeebCentralCoverUrl(
         pickSrcsetUrl(sourceEl.attr('srcset'), WEEBCENTRAL_ORIGIN) ||
-        weebCentralFallbackCover(parsed.seriesId);
+          resolveAbsUrl(imgEl.attr('src') || imgEl.attr('data-src'), WEEBCENTRAL_ORIGIN) ||
+          weebCentralFallbackCover(parsed.seriesId)
+      );
       const cover = wrapMangaImageUrl(rawImg, `${WEEBCENTRAL_ORIGIN}/`);
 
       const altTitle = cleanText((imgEl.attr('alt') || '').replace(/\s+cover$/i, ''));
@@ -310,10 +340,11 @@ export function createMangaProviders(deps: MangaProviderDeps) {
 
       const imgEl = art.find('img').first();
       const sourceEl = art.find('source[srcset]').first();
-      const rawImg =
+      const rawImg = upgradeWeebCentralCoverUrl(
         pickSrcsetUrl(sourceEl.attr('srcset'), WEEBCENTRAL_ORIGIN) ||
-        resolveAbsUrl(imgEl.attr('src') || imgEl.attr('data-src'), WEEBCENTRAL_ORIGIN) ||
-        weebCentralFallbackCover(parsed.seriesId);
+          resolveAbsUrl(imgEl.attr('src') || imgEl.attr('data-src'), WEEBCENTRAL_ORIGIN) ||
+          weebCentralFallbackCover(parsed.seriesId)
+      );
       const cover = wrapMangaImageUrl(rawImg, `${WEEBCENTRAL_ORIGIN}/`);
 
       const sections = art.children('section');
@@ -407,10 +438,11 @@ export function createMangaProviders(deps: MangaProviderDeps) {
 
     const coverImg = $('img[src*="cover"], img[src*="compsci88"]').first();
     const coverSource = $('source[srcset*="cover"], source[srcset*="compsci88"]').first();
-    const rawCover =
+    const rawCover = upgradeWeebCentralCoverUrl(
       pickSrcsetUrl(coverSource.attr('srcset'), WEEBCENTRAL_ORIGIN) ||
-      resolveAbsUrl(coverImg.attr('src'), WEEBCENTRAL_ORIGIN) ||
-      weebCentralFallbackCover(seriesId);
+        resolveAbsUrl(coverImg.attr('src'), WEEBCENTRAL_ORIGIN) ||
+        weebCentralFallbackCover(seriesId)
+    );
     const cover = wrapMangaImageUrl(rawCover, `${WEEBCENTRAL_ORIGIN}/`);
 
     let description = '';
@@ -811,9 +843,10 @@ export function createMangaProviders(deps: MangaProviderDeps) {
         ? link.find('img').first()
         : card.find('img').first();
 
-      const rawImg =
-        resolveAbsUrl(imgEl.attr('src') || imgEl.attr('data-src'), WEBTOONCLUB_ORIGIN) ||
-        pickSrcsetUrl(imgEl.attr('srcset'), WEBTOONCLUB_ORIGIN);
+      const rawImg = upgradeWebtoonClubCoverUrl(
+        pickSrcsetUrl(imgEl.attr('srcset'), WEBTOONCLUB_ORIGIN) ||
+          resolveAbsUrl(imgEl.attr('src') || imgEl.attr('data-src'), WEBTOONCLUB_ORIGIN)
+      );
       const cover = wrapMangaImageUrl(rawImg, `${WEBTOONCLUB_ORIGIN}/`);
 
       const titleText =
@@ -869,8 +902,13 @@ export function createMangaProviders(deps: MangaProviderDeps) {
       return [];
     }
     const params = new URLSearchParams({ sort: 'views' });
-    if (query) params.set('search', query);
-    else if (genre) params.set('genre', genre.trim().toLowerCase());
+    if (query) {
+      params.set('search', query);
+    } else if (genre) {
+      params.set('genre', genre.trim().toLowerCase());
+    } else {
+      params.set('genre', 'action');
+    }
 
     const res = await fetchUpstreamHtml(
       `${WEBTOONCLUB_ORIGIN}/webtoons?${params.toString()}`,
@@ -910,9 +948,12 @@ export function createMangaProviders(deps: MangaProviderDeps) {
     const coverImg = $('img[src*="/uploads/covers/"]').first().length
       ? $('img[src*="/uploads/covers/"]').first()
       : $('img[data-cover]').first();
-    const rawCover = resolveAbsUrl(
-      coverImg.attr('src') || coverImg.attr('data-src'),
-      WEBTOONCLUB_ORIGIN
+    const rawCover = upgradeWebtoonClubCoverUrl(
+      pickSrcsetUrl(coverImg.attr('srcset'), WEBTOONCLUB_ORIGIN) ||
+        resolveAbsUrl(
+          coverImg.attr('src') || coverImg.attr('data-src') || coverImg.attr('data-cover'),
+          WEBTOONCLUB_ORIGIN
+        )
     );
     const cover = wrapMangaImageUrl(rawCover, `${WEBTOONCLUB_ORIGIN}/`);
 

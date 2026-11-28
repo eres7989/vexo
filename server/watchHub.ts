@@ -58,7 +58,9 @@ function resolveLogoUrl(meta: any, imdbId?: string): string | undefined {
 function upgradePosterUrl(raw: unknown): string {
   const s = typeof raw === 'string' ? raw.trim() : '';
   if (!s) return '';
-  return s.replace('/poster/small/', '/poster/medium/');
+  return s
+    .replace('/poster/small/', '/poster/large/')
+    .replace('/poster/medium/', '/poster/large/');
 }
 
 function upgradeBannerUrl(rawBackground: unknown, fallbackPoster: string): string {
