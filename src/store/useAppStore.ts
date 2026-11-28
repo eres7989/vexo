@@ -1,5 +1,7 @@
 import { create } from 'zustand';
 import { fetchJsonWithRetry } from '../lib/fetchWithRetry';
+import { removeOfflineBlob } from '../lib/offlineStorage';
+import type { DownloadChoiceTarget } from '../components/common/DownloadChoiceModal';
 import type {
   ActivityEntry,
   Album,
@@ -178,6 +180,9 @@ interface AppState {
   recordDownload: (entry: Omit<DownloadEntry, 'downloadedAt'>) => Promise<void>;
   removeDownloadEntry: (id: string) => Promise<void>;
   clearDownloads: () => Promise<void>;
+  downloadChoiceTarget: DownloadChoiceTarget | null;
+  openDownloadChoice: (target: DownloadChoiceTarget) => void;
+  closeDownloadChoice: () => void;
   importLibraryBackup: (payload: unknown) => Promise<{
     importedPlaylists: number;
     importedFavorites: number;
@@ -1443,6 +1448,9 @@ export const useAppStore = create<AppState>((set, get) => {
     favoritesList: [],
     historyEntries: [],
     downloadEntries: [],
+    downloadChoiceTarget: null,
+    openDownloadChoice: (target) => set({ downloadChoiceTarget: target }),
+    closeDownloadChoice: () => set({ downloadChoiceTarget: null }),
     userPlaylists: [],
     activeUserPlaylistId: null,
     playlistModalOpen: false,
@@ -2158,6 +2166,7 @@ export const useAppStore = create<AppState>((set, get) => {
     },
 
     removeDownloadEntry: async (id) => {
+      void removeOfflineBlob(id);
       set((s) => ({
         downloadEntries: s.downloadEntries.filter((d) => d.id !== id),
       }));

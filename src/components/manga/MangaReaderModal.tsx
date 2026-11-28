@@ -889,18 +889,30 @@ export const MangaReaderModal: React.FC = () => {
             {/* Download + Prev / Next Chapter */}
             <div className="inline-flex items-center gap-1 sm:gap-1.5">
               {selectedChapterId && (pages.length > 0 || paragraphs.length > 0) && (
-                <a
-                  href={`/api/manga/download?chapterId=${encodeURIComponent(selectedChapterId)}&title=${encodeURIComponent(
-                    mangaDetail?.title || activeManga?.title || 'chapter'
-                  )}`}
-                  download
+                <button
+                  type="button"
+                  onClick={() => {
+                    const baseTitle = mangaDetail?.title || activeManga?.title || 'chapter';
+                    const ext = paragraphs.length > 0 ? 'txt' : 'cbz';
+                    const safeBase = baseTitle.replace(/[<>:"/\\|?*\x00-\x1f]/g, ' ').trim() || 'chapter';
+                    useAppStore.getState().openDownloadChoice({
+                      id: `manga-${selectedChapterId}`,
+                      kind: 'anime',
+                      title: `${baseTitle}${chapterTitle ? ` — ${chapterTitle}` : ''}`,
+                      subtitle: paragraphs.length > 0 ? 'Novel Chapter (.txt)' : 'Manga Chapter (.cbz)',
+                      cover: mangaDetail?.cover || activeManga?.cover || '',
+                      filename: `${safeBase}.${ext}`,
+                      downloadUrl: `/api/manga/download?chapterId=${encodeURIComponent(selectedChapterId)}&title=${encodeURIComponent(baseTitle)}`,
+                      source: 'manga-reader',
+                    });
+                  }}
                   aria-label={paragraphs.length > 0 ? 'Download chapter as TXT' : 'Download chapter as CBZ'}
                   title={paragraphs.length > 0 ? 'Download chapter (.txt)' : 'Download chapter (.cbz)'}
                   className="liquid-pill min-h-[40px] min-w-[40px] sm:min-h-0 sm:min-w-0 sm:h-8 sm:px-2.5 text-[11px] font-semibold inline-flex items-center justify-center gap-1 text-white/90 hover:text-white cursor-pointer"
                 >
                   <Download className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                   <span className="hidden lg:inline">{paragraphs.length > 0 ? 'TXT' : 'CBZ'}</span>
-                </a>
+                </button>
               )}
               <button
                 type="button"

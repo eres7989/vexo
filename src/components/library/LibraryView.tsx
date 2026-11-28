@@ -43,6 +43,7 @@ import type {
   VisualizerStyle,
 } from '../../types/media';
 import { triggerTrackDownload } from '../../utils/musicDownload';
+import { getOfflineBlobUrl } from '../../lib/offlineStorage';
 import { MediaImage } from '../glass/MediaImage';
 
 type LibrarySection = 'overview' | 'history' | 'most-played' | 'playlists' | 'downloads' | 'local';
@@ -938,9 +939,26 @@ export const LibraryView: React.FC = () => {
     >
       <button
         type="button"
-        onClick={() =>
-          entry.item ? launchEntry(entry.kind, entry.item) : handleRedownload(entry)
-        }
+        onClick={async () => {
+          if (entry.source === 'offline') {
+            const blobUrl = await getOfflineBlobUrl(entry.id);
+            if (blobUrl && entry.kind === 'music' && entry.item) {
+              const offlineTrack = { ...(entry.item as Track), audioUrl: blobUrl };
+              void playTrack(offlineTrack, [offlineTrack]);
+              setPlayerOpen(true);
+              return;
+            }
+            if (blobUrl) {
+              const a = document.createElement('a');
+              a.href = blobUrl;
+              a.download = entry.filename;
+              a.click();
+              return;
+            }
+          }
+          if (entry.item) launchEntry(entry.kind, entry.item);
+          else handleRedownload(entry);
+        }}
         className="flex items-center gap-3 min-w-0 flex-1 text-left cursor-pointer"
       >
         <div className="w-12 h-12 rounded-[14px] overflow-hidden shrink-0 border border-white/15 bg-white/5">

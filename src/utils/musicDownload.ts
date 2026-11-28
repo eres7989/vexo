@@ -52,20 +52,13 @@ export function getTrackDownloadTarget(track: Track): { url: string; filename: s
 }
 
 /**
- * Triggers a browser file download for any track via anchor click.
+ * Opens the 2-option (Local Offline / Cloud AnonDrop) download modal for any track.
  */
 export function triggerTrackDownload(track: Track): boolean {
   const target = getTrackDownloadTarget(track);
   if (!target || typeof document === 'undefined') return false;
 
-  const a = document.createElement('a');
-  a.href = target.url;
-  a.download = target.filename;
-  a.rel = 'noopener noreferrer';
-  a.style.display = 'none';
-  document.body.appendChild(a);
-  a.click();
-  void useAppStore.getState().recordDownload({
+  useAppStore.getState().openDownloadChoice({
     id: track.id,
     kind: 'music',
     title: track.title,
@@ -76,8 +69,5 @@ export function triggerTrackDownload(track: Track): boolean {
     source: track.source,
     item: track,
   });
-  window.setTimeout(() => {
-    a.remove();
-  }, 500);
   return true;
 }

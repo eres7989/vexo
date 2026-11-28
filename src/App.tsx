@@ -2,6 +2,7 @@ import React, { lazy, Suspense, useEffect } from 'react';
 import { useAppStore } from './store/useAppStore';
 import { AdaptiveBackdrop, finishClass } from './components/glass/LiquidGlassUI';
 import { AmbientEdgeGlow } from './components/glass/AmbientEdgeGlow';
+import { DownloadChoiceModal } from './components/common/DownloadChoiceModal';
 import { FloatingDock } from './components/nav/FloatingDock';
 import { MusicHubView } from './components/music/MusicHubView';
 import { DetailViews } from './components/music/DetailViews';
@@ -21,7 +22,15 @@ const SettingsModal = lazy(() => import('./components/settings/SettingsModal').t
 const PlaylistModal = lazy(() => import('./components/music/PlaylistModal').then(m => ({ default: m.PlaylistModal })));
 
 export const App: React.FC = () => {
-  const { activeTab, glassFinish, activePalette, currentTrack, loadInitialData } = useAppStore();
+  const {
+    activeTab,
+    glassFinish,
+    activePalette,
+    currentTrack,
+    loadInitialData,
+    downloadChoiceTarget,
+    closeDownloadChoice,
+  } = useAppStore();
 
   useEffect(() => {
     void loadInitialData();
@@ -93,6 +102,7 @@ export const App: React.FC = () => {
       <Suspense fallback={null}>
         <PlaylistModal />
       </Suspense>
+      <DownloadChoiceModal target={downloadChoiceTarget} onClose={closeDownloadChoice} />
       <AmbientEdgeGlow />
     </div>
   );

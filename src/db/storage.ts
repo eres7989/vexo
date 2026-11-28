@@ -15,11 +15,22 @@ export interface FavoriteEntry {
   addedAt: number;
 }
 
+export interface OfflineBlobEntry {
+  id: string;
+  kind: 'music' | 'movie' | 'anime' | 'game';
+  filename: string;
+  mimeType: string;
+  sizeBytes: number;
+  blob: Blob;
+  savedAt: number;
+}
+
 class SquareDatabase extends Dexie {
   favorites!: Table<FavoriteEntry, string>;
   history!: Table<ActivityEntry, string>;
   playlists!: Table<UserPlaylist, string>;
   downloads!: Table<DownloadEntry, string>;
+  offlineBlobs!: Table<OfflineBlobEntry, string>;
 
   constructor() {
     super('square_liquid_glass_db');
@@ -37,6 +48,13 @@ class SquareDatabase extends Dexie {
       history: 'id, kind, updatedAt',
       playlists: 'id, updatedAt',
       downloads: 'id, kind, downloadedAt',
+    });
+    this.version(4).stores({
+      favorites: 'id, kind, addedAt',
+      history: 'id, kind, updatedAt',
+      playlists: 'id, updatedAt',
+      downloads: 'id, kind, downloadedAt',
+      offlineBlobs: 'id, kind, savedAt',
     });
   }
 }

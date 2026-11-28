@@ -65,6 +65,7 @@ import {
   handleMangaImageProxy,
 } from './manga.js';
 import { buildStoreZip, sanitizeDownloadFilename } from './cbz.js';
+import { registerAnonDropKey, uploadBufferToAnonDrop } from './anondrop.js';
 
 const app = express();
 app.disable('x-powered-by');
@@ -2855,6 +2856,62 @@ app.get('/api/manga/pages', async (req, res) => {
 
 app.get('/api/manga/image', async (req, res) => {
   await handleMangaImageProxy(req, res);
+});
+
+app.post('/api/cloud/anondrop/register', async (_req, res) => {
+  try {
+    const key = await registerAnonDropKey();
+    res.json({ key });
+  } catch (err) {
+    res.status(502).json({ error: err instanceof Error ? err.message : 'Failed to register AnonDrop key' });
+  }
+});
+
+app.post('/api/cloud/anondrop/upload', async (req, res) => {
+  const sourceUrl = String(req.body?.sourceUrl || '').trim();
+  const filename = sanitizeDownloadFilename(String(req.body?.filename || 'vexo-media'), '').replace(/\.$/, '') || 'vexo-media.bin';
+  const key = String(req.body?.key || '').trim();
+
+  if (!sourceUrl) {
+    res.status(400).json({ error: 'Missing sourceUrl' });
+    return;
+  }
+
+  try {
+    let fetchTarget = '';
+    if (sourceUrl.startsWith('/api/')) {
+      fetchTarget = `http://127.0.0.1:${PORT}${sourceUrl}`;
+    } else {
+      const parsed = new URL(sourceUrl);
+      if (parsed.protocol !== 'https:') {
+        res.status(400).json({ error: 'Only HTTPS or internal /api/ URLs are allowed' });
+        return;
+      }
+      await assertSafePublicUrl(parsed.toString());
+      fetchTarget = parsed.toString();
+    }
+
+    const upstream = sourceUrl.startsWith('/api/')
+      ? await fetch(fetchTarget, { signal: AbortSignal.timeout(45000) })
+      : await fetchWithSafeRedirects(fetchTarget, { signal: AbortSignal.timeout(45000) }, 3);
+
+    if (!upstream.ok) {
+      await upstream.body?.cancel().catch(() => {});
+      res.status(502).json({ error: `Failed to fetch source media (${upstream.status})` });
+      return;
+    }
+
+    const buf = Buffer.from(await upstream.arrayBuffer());
+    if (buf.length === 0 || buf.length > 80 * 1024 * 1024) {
+      res.status(413).json({ error: 'Media exceeds 80 MB cloud upload limit' });
+      return;
+    }
+
+    const uploaded = await uploadBufferToAnonDrop({ buffer: buf, filename, key: key || undefined });
+    res.json({ ...uploaded, filename });
+  } catch (err) {
+    res.status(502).json({ error: err instanceof Error ? err.message : 'Cloud upload failed' });
+  }
 });
 
 app.get('/api/manga/download', async (req, res) => {
