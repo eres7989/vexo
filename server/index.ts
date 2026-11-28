@@ -67,10 +67,76 @@ import {
 import { buildStoreZip, sanitizeDownloadFilename } from './cbz.js';
 
 const app = express();
+app.disable('x-powered-by');
 process.on('unhandledRejection', (err) => { console.error('[UnhandledRejection]', err); });
 process.on('uncaughtException', (err) => { console.error('[UncaughtException]', err); process.exit(1); });
 app.set('trust proxy', 1);
 const PORT = Number(process.env.PORT || 3001);
+
+// Global security headers
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=(), usb=()');
+  res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
+  if (req.secure || req.headers['x-forwarded-proto'] === 'https') {
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  }
+  next();
+});
+
+// Block common scanner / secret-file probes before static or SPA fallback
+const BLOCKED_PROBE_RE = /^\/(?:\.env|\.git|\.DS_Store|wp-admin|wp-login\.php|phpinfo|xmlrpc\.php|server-status)/i;
+app.use((req, res, next) => {
+  if (BLOCKED_PROBE_RE.test(req.path)) {
+    res.status(404).end();
+    return;
+  }
+  next();
+});
+
+// Tiered in-memory rate limiter for /api/ routes
+const apiRateBuckets = new Map<string, { count: number; resetAt: number }>();
+app.use('/api', (req, res, next) => {
+  const now = Date.now();
+  if (apiRateBuckets.size > 5000) {
+    for (const [k, v] of apiRateBuckets) {
+      if (v.resetAt <= now) apiRateBuckets.delete(k);
+    }
+  }
+  const ip = req.ip || req.socket.remoteAddress || 'unknown';
+  const p = req.path;
+  const isMediaProxy =
+    p.startsWith('/manga/image') ||
+    p.startsWith('/proxy-image') ||
+    p.startsWith('/anime/hls-proxy') ||
+    p.startsWith('/music/stream') ||
+    p.startsWith('/local/file');
+  const isHeavyOp =
+    p.startsWith('/manga/download') ||
+    p.startsWith('/cinema/torrent-file') ||
+    p.startsWith('/games/download-detail');
+
+  const tier = isHeavyOp ? 'heavy' : isMediaProxy ? 'proxy' : 'std';
+  const limit = tier === 'heavy' ? 45 : tier === 'proxy' ? 600 : 180;
+  const key = `${ip}:${tier}`;
+  const bucket = apiRateBuckets.get(key);
+
+  if (!bucket || bucket.resetAt <= now) {
+    apiRateBuckets.set(key, { count: 1, resetAt: now + 60_000 });
+    next();
+    return;
+  }
+  bucket.count += 1;
+  if (bucket.count > limit) {
+    const retryAfter = Math.max(1, Math.ceil((bucket.resetAt - now) / 1000));
+    res.setHeader('Retry-After', String(retryAfter));
+    res.status(429).json({ error: 'Too many requests, please slow down.' });
+    return;
+  }
+  next();
+});
 
 const LOCAL_ORIGIN_RE = /^https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?$/i;
 const RENDER_EXTERNAL_ORIGIN = (() => {
@@ -91,7 +157,7 @@ app.use(
     },
   })
 );
-app.use(express.json());
+app.use(express.json({ limit: '256kb' }));
 
 // Gzip large JSON API responses
 app.use((req, res, next) => {
@@ -3238,6 +3304,15 @@ if (fs.existsSync(path.join(DIST_DIR, 'index.html'))) {
     next();
   });
 }
+
+// Sanitized global error handler (never leak stack traces)
+app.use((err: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+  if (res.headersSent) return;
+  const status = typeof (err as { status?: unknown })?.status === 'number' ? (err as { status: number }).status : 500;
+  res.status(status >= 400 && status < 600 ? status : 500).json({
+    error: status === 400 || status === 413 ? 'Invalid request payload' : 'Internal server error',
+  });
+});
 
 app.listen(PORT, () => {
   console.log(`SQUARE companion server listening on http://localhost:${PORT}`);
