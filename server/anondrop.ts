@@ -27,7 +27,23 @@ export async function uploadBufferToAnonDrop(params: {
   key?: string;
 }): Promise<{ url: string; id: string; key: string }> {
   const cleanKey = params.key && KEY_RE.test(params.key.trim()) ? params.key.trim() : await registerAnonDropKey();
-  const sessionHash = `${cleanKey}-${Date.now()}`;
+
+  // Step 1: Initiate upload session
+  const initUrl = `${ANONDROP_ORIGIN}/initiateupload?filename=${encodeURIComponent(params.filename)}&key=${encodeURIComponent(cleanKey)}`;
+  const initRes = await fetch(initUrl, {
+    headers: { 'User-Agent': UA },
+    signal: AbortSignal.timeout(15000),
+  });
+  if (!initRes.ok) {
+    await initRes.body?.cancel().catch(() => {});
+    throw new Error(`AnonDrop initiateupload failed (${initRes.status})`);
+  }
+  const sessionHash = (await initRes.text()).trim();
+  if (!sessionHash) {
+    throw new Error('AnonDrop did not return a session hash');
+  }
+
+  // Step 2: Upload raw binary chunks (application/octet-stream)
   const totalSize = params.buffer.length;
   const totalChunks = Math.max(1, Math.ceil(totalSize / CHUNK_SIZE));
 
@@ -35,17 +51,18 @@ export async function uploadBufferToAnonDrop(params: {
     const start = i * CHUNK_SIZE;
     const end = Math.min(start + CHUNK_SIZE, totalSize);
     const chunk = params.buffer.subarray(start, end);
-    const form = new FormData();
-    form.append('file', new Blob([new Uint8Array(chunk)]), params.filename);
 
     const chunkUrl =
       `${ANONDROP_ORIGIN}/uploadchunk?session_hash=${encodeURIComponent(sessionHash)}` +
-      `&chunk_index=${i}&size=${chunk.length}&key=${encodeURIComponent(cleanKey)}`;
+      `&chunk_index=${i}&size=${chunk.length}`;
 
     const res = await fetch(chunkUrl, {
       method: 'POST',
-      headers: { 'User-Agent': UA },
-      body: form,
+      headers: {
+        'User-Agent': UA,
+        'Content-Type': 'application/octet-stream',
+      },
+      body: new Uint8Array(chunk),
       signal: AbortSignal.timeout(30000),
     });
     if (!res.ok) {
@@ -55,9 +72,10 @@ export async function uploadBufferToAnonDrop(params: {
     await res.body?.cancel().catch(() => {});
   }
 
+  // Step 3: Finalize upload
   const endUrl =
     `${ANONDROP_ORIGIN}/endupload?session_hash=${encodeURIComponent(sessionHash)}` +
-    `&size=${totalSize}&key=${encodeURIComponent(cleanKey)}&filename=${encodeURIComponent(params.filename)}`;
+    `&size=${totalSize}`;
   const endRes = await fetch(endUrl, {
     headers: { 'User-Agent': UA },
     signal: AbortSignal.timeout(20000),

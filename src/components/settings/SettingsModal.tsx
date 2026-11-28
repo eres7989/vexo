@@ -458,8 +458,8 @@ export const SettingsModal: React.FC = () => {
       },
       {
         id: 'anondrop-cloud-key',
-        category: 'cloud',
-        categoryLabel: 'Cloud & Sync',
+        category: 'system',
+        categoryLabel: 'System & Settings',
         title: 'AnonDrop Cloud Storage Key',
         description: 'Anonymous key used when saving downloads to AnonDrop Cloud across devices.',
         keywords: 'anondrop cloud storage key upload downloads offline',
