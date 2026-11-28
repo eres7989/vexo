@@ -82,6 +82,31 @@ function pickSrcsetUrl(rawSrcset: string | undefined, baseOrigin: string): strin
   return entries[0].url;
 }
 
+type CheerioSelection = ReturnType<ReturnType<typeof load>>;
+
+/** Extract first valid image URL across lazy-load attributes and responsive srcset candidates. */
+function pickElementImageUrl(
+  imgEl: CheerioSelection,
+  baseOrigin: string,
+  sourceEl?: CheerioSelection
+): string {
+  const candidates = [
+    imgEl.attr('lazy-src'),
+    imgEl.attr('data-src'),
+    imgEl.attr('data-lazy-src'),
+    imgEl.attr('data-original'),
+    imgEl.attr('src'),
+  ];
+  for (const candidate of candidates) {
+    const abs = resolveAbsUrl(candidate, baseOrigin);
+    if (abs) return abs;
+  }
+  return (
+    pickSrcsetUrl(sourceEl?.attr('srcset') || imgEl.attr('srcset'), baseOrigin) ||
+    pickSrcsetUrl(sourceEl?.attr('data-srcset') || imgEl.attr('data-srcset'), baseOrigin)
+  );
+}
+
 function upgradeWeebCentralCoverUrl(rawUrl: string): string {
   if (!rawUrl) return '';
   return rawUrl.replace(/\/cover\/small\//i, '/cover/normal/');
@@ -613,10 +638,9 @@ export function createMangaProviders(deps: MangaProviderDeps) {
 
       const imgEl = card.find('img').first();
       const sourceEl = card.find('source[srcset]').first();
-      const rawImg =
-        resolveAbsUrl(imgEl.attr('data-src') || imgEl.attr('src'), MANGAKATANA_ORIGIN) ||
-        pickSrcsetUrl(sourceEl.attr('srcset'), MANGAKATANA_ORIGIN);
+      const rawImg = pickElementImageUrl(imgEl, MANGAKATANA_ORIGIN, sourceEl);
       const cover = wrapMangaImageUrl(rawImg, `${MANGAKATANA_ORIGIN}/`);
+      if (!cover) return;
 
       const titleText =
         cleanText(card.find('.title a, h3 a').first().text()) ||
@@ -664,10 +688,8 @@ export function createMangaProviders(deps: MangaProviderDeps) {
     if (!title) return null;
 
     const imgEl = $('.cover img, .media img').first();
-    const rawCover = resolveAbsUrl(
-      imgEl.attr('data-src') || imgEl.attr('src'),
-      MANGAKATANA_ORIGIN
-    );
+    const sourceEl = $('.cover source[srcset], .media source[srcset]').first();
+    const rawCover = pickElementImageUrl(imgEl, MANGAKATANA_ORIGIN, sourceEl);
     const cover = wrapMangaImageUrl(rawCover, `${MANGAKATANA_ORIGIN}/`);
 
     const description =
