@@ -9,6 +9,16 @@ export interface AudioEngineHandlers {
   onPause?: () => void;
 }
 
+interface YtPendingLoad {
+  seq: number;
+  videoId: string;
+  altVideoId?: string;
+  triedAlt: boolean;
+  timerId: number;
+  resolve: () => void;
+  reject: (err: Error) => void;
+}
+
 class AudioEngine {
   private audio: HTMLAudioElement;
   private ctx: AudioContext | null = null;
@@ -31,8 +41,8 @@ class AudioEngine {
   private ytMetadataSent = false;
   private ytVideoId = '';
   private ytPlaying = false;
-  private ytActiveLoadResolve: (() => void) | null = null;
-  private ytActiveLoadReject: ((err: Error) => void) | null = null;
+  private ytLastLoadStartedAt = 0;
+  private ytPendingLoad: YtPendingLoad | null = null;
   private ytResolveCache = new Map<
     string,
     { data: { mode: 'stream'; url: string } | { mode: 'yt_iframe'; videoId: string }; expiresAt: number }
@@ -127,12 +137,12 @@ class AudioEngine {
   }
 
   private settlePendingYtLoad(err?: Error) {
-    const res = this.ytActiveLoadResolve;
-    const rej = this.ytActiveLoadReject;
-    this.ytActiveLoadResolve = null;
-    this.ytActiveLoadReject = null;
-    if (err && rej) rej(err);
-    else if (!err && res) res();
+    const pending = this.ytPendingLoad;
+    if (!pending) return;
+    window.clearTimeout(pending.timerId);
+    this.ytPendingLoad = null;
+    if (err) pending.reject(err);
+    else pending.resolve();
   }
 
   private stopYouTubeBackend() {
@@ -238,13 +248,113 @@ class AudioEngine {
     }, 250);
   }
 
-  private async loadYouTubeAudio(videoId: string, seq: number): Promise<void> {
+  private handleYtReady(player: YTPlayerInstance, YT: Awaited<ReturnType<typeof loadYouTubeIframeAPI>>) {
+    if (this.activeBackend !== 'yt') return;
+    try {
+      player.unMute();
+      player.setVolume(Math.round(this.targetVolume * 100));
+      player.playVideo();
+      const capturedSeq = this.loadSeq;
+      window.setTimeout(() => {
+        if (this.activeBackend !== 'yt' || this.ytPendingLoad?.seq !== capturedSeq) return;
+        try {
+          const st = player.getPlayerState();
+          if (st === YT.PlayerState.PLAYING || st === YT.PlayerState.BUFFERING) {
+            this.settlePendingYtLoad();
+          }
+        } catch {
+          // ignore
+        }
+      }, 2200);
+    } catch {
+      this.settlePendingYtLoad(new Error('Failed to start YouTube player'));
+    }
+  }
+
+  private handleYtStateChange(state: number, YT: Awaited<ReturnType<typeof loadYouTubeIframeAPI>>) {
+    if (this.activeBackend !== 'yt') return;
+
+    if (state === YT.PlayerState.PLAYING) {
+      this.ytPlaying = true;
+      try {
+        this.ytPlayer?.unMute();
+        this.ytPlayer?.setVolume(Math.round(this.targetVolume * 100));
+        const dur = this.ytPlayer?.getDuration() || 0;
+        if (dur > 0 && !this.ytMetadataSent) {
+          this.ytLastDur = dur;
+          this.ytMetadataSent = true;
+          this.handlers.onLoadedMetadata?.(dur);
+        }
+      } catch {
+        // ignore
+      }
+      this.startYtTicker();
+      this.settlePendingYtLoad();
+      this.handlers.onPlaying?.();
+    } else if (state === YT.PlayerState.PAUSED) {
+      // Ignore transient pause state fired while swapping videos
+      if (this.ytPendingLoad && Date.now() - this.ytLastLoadStartedAt < 2000) {
+        return;
+      }
+      this.ytPlaying = false;
+      this.handlers.onPause?.();
+    } else if (state === YT.PlayerState.ENDED) {
+      // Ignore stale ENDED events immediately following a track switch
+      if (this.ytPendingLoad || Date.now() - this.ytLastLoadStartedAt < 2500) {
+        return;
+      }
+      this.ytPlaying = false;
+      this.handlers.onEnded?.();
+    } else if (state === YT.PlayerState.CUED) {
+      try {
+        this.ytPlayer?.playVideo();
+      } catch {
+        // ignore
+      }
+    }
+  }
+
+  private handleYtError() {
+    if (this.activeBackend !== 'yt') return;
+
+    const pending = this.ytPendingLoad;
+    if (
+      pending &&
+      pending.altVideoId &&
+      !pending.triedAlt &&
+      pending.altVideoId !== pending.videoId &&
+      this.ytPlayer
+    ) {
+      pending.triedAlt = true;
+      pending.videoId = pending.altVideoId;
+      this.ytVideoId = pending.altVideoId;
+      this.ytLastLoadStartedAt = Date.now();
+      try {
+        this.ytPlayer.unMute();
+        this.ytPlayer.setVolume(Math.round(this.targetVolume * 100));
+        this.ytPlayer.loadVideoById(pending.altVideoId, 0);
+        return;
+      } catch {
+        // fall through to reject
+      }
+    }
+
+    this.ytPlaying = false;
+    if (pending) {
+      this.settlePendingYtLoad(new Error('YouTube playback error'));
+      return;
+    }
+    this.handlers.onError?.();
+  }
+
+  private async loadYouTubeAudio(videoId: string, seq: number, altVideoId?: string): Promise<void> {
     this.audio.pause();
     if (this.audio.src) {
       this.audio.removeAttribute('src');
       this.audio.load();
     }
 
+    this.clearYtTimer();
     this.activeBackend = 'yt';
     this.activeSource = true;
     this.currentUrl = `/api/music/yt-stream?id=${encodeURIComponent(videoId)}`;
@@ -271,65 +381,21 @@ class AudioEngine {
     this.settlePendingYtLoad();
 
     await new Promise<void>((resolve, reject) => {
-      this.ytActiveLoadResolve = resolve;
-      this.ytActiveLoadReject = reject;
-
-      const timeoutId = window.setTimeout(() => {
-        if (this.ytActiveLoadReject === reject) {
+      const timerId = window.setTimeout(() => {
+        if (this.ytPendingLoad?.seq === seq) {
           this.settlePendingYtLoad(new Error('YouTube audio playback timeout'));
         }
-      }, 14000);
+      }, 12000);
 
-      const finishOk = () => {
-        window.clearTimeout(timeoutId);
-        if (this.ytActiveLoadResolve === resolve) {
-          this.ytActiveLoadResolve = null;
-          this.ytActiveLoadReject = null;
-          resolve();
-        }
-      };
-
-      const finishErr = (msg: string) => {
-        window.clearTimeout(timeoutId);
-        if (this.ytActiveLoadReject === reject) {
-          this.ytActiveLoadResolve = null;
-          this.ytActiveLoadReject = null;
-          reject(new Error(msg));
-        }
-      };
-
-      const handleState = (state: number) => {
-        if (this.activeBackend !== 'yt') return;
-        if (state === YT.PlayerState.PLAYING) {
-          this.ytPlaying = true;
-          try {
-            this.ytPlayer?.unMute();
-            this.ytPlayer?.setVolume(Math.round(this.targetVolume * 100));
-            const dur = this.ytPlayer?.getDuration() || 0;
-            if (dur > 0 && !this.ytMetadataSent) {
-              this.ytLastDur = dur;
-              this.ytMetadataSent = true;
-              this.handlers.onLoadedMetadata?.(dur);
-            }
-          } catch {
-            // ignore
-          }
-          this.startYtTicker();
-          finishOk();
-          this.handlers.onPlaying?.();
-        } else if (state === YT.PlayerState.PAUSED) {
-          this.ytPlaying = false;
-          this.handlers.onPause?.();
-        } else if (state === YT.PlayerState.ENDED) {
-          this.ytPlaying = false;
-          this.handlers.onEnded?.();
-        } else if (state === YT.PlayerState.CUED) {
-          try {
-            this.ytPlayer?.playVideo();
-          } catch {
-            // ignore
-          }
-        }
+      this.ytLastLoadStartedAt = Date.now();
+      this.ytPendingLoad = {
+        seq,
+        videoId,
+        altVideoId,
+        triedAlt: false,
+        timerId,
+        resolve,
+        reject,
       };
 
       if (this.ytPlayer) {
@@ -349,7 +415,7 @@ class AudioEngine {
       }
 
       if (!this.ytContainer) {
-        finishErr('Missing YouTube audio container');
+        this.settlePendingYtLoad(new Error('Missing YouTube audio container'));
         return;
       }
 
@@ -366,38 +432,9 @@ class AudioEngine {
           origin: window.location.origin,
         },
         events: {
-          onReady: (evt) => {
-            if (seq !== this.loadSeq || this.activeBackend !== 'yt') return;
-            try {
-              evt.target.unMute();
-              evt.target.setVolume(Math.round(this.targetVolume * 100));
-              evt.target.playVideo();
-              // Consider player ready after playVideo attempt on autoplay-restricted mobile browsers too
-              window.setTimeout(() => {
-                if (seq === this.loadSeq && this.activeBackend === 'yt' && this.ytActiveLoadResolve === resolve) {
-                  const st = evt.target.getPlayerState();
-                  if (st === YT.PlayerState.PLAYING || st === YT.PlayerState.BUFFERING) {
-                    finishOk();
-                  }
-                }
-              }, 2200);
-            } catch {
-              finishErr('Failed to start YouTube player');
-            }
-          },
-          onStateChange: (evt) => {
-            if (this.activeBackend !== 'yt') return;
-            if (evt.data === YT.PlayerState.PLAYING) {
-              finishOk();
-            }
-            handleState(evt.data);
-          },
-          onError: () => {
-            if (this.activeBackend !== 'yt') return;
-            this.ytPlaying = false;
-            finishErr('YouTube playback error');
-            this.handlers.onError?.();
-          },
+          onReady: (evt) => this.handleYtReady(evt.target, YT),
+          onStateChange: (evt) => this.handleYtStateChange(evt.data, YT),
+          onError: () => this.handleYtError(),
         },
       });
     });
@@ -450,7 +487,7 @@ class AudioEngine {
     }
   }
 
-  async loadAndPlay(url: string, allowCors: boolean): Promise<void> {
+  async loadAndPlay(url: string, allowCors: boolean, altYtVideoId?: string): Promise<void> {
     const seq = ++this.loadSeq;
     const ytMatch = /^\/api\/music\/yt-stream\?id=([^&]+)/i.exec(url);
 
@@ -463,10 +500,10 @@ class AudioEngine {
         return;
       }
       if (data?.mode === 'yt_iframe' && data.videoId) {
-        await this.loadYouTubeAudio(data.videoId, seq);
+        await this.loadYouTubeAudio(data.videoId, seq, altYtVideoId);
         return;
       }
-      await this.loadYouTubeAudio(videoId, seq);
+      await this.loadYouTubeAudio(videoId, seq, altYtVideoId);
       return;
     }
 

@@ -81,11 +81,18 @@ export const NowPlayingModal: React.FC = () => {
   const [lyricAlign, setLyricAlign] = useState<'left' | 'right'>('right');
   const [downloadedFeedback, setDownloadedFeedback] = useState(false);
   const downloadTimerRef = useRef<number | null>(null);
+  const [keepMounted, setKeepMounted] = useState(false);
   const [isDesktop, setIsDesktop] = useState<boolean>(() =>
     typeof window !== 'undefined' && window.matchMedia
       ? window.matchMedia('(min-width: 1024px)').matches
       : true
   );
+
+  useEffect(() => {
+    if (playerOpen || (currentTrack && !currentTrack.id.startsWith('seed-') && isPlaying)) {
+      setKeepMounted(true);
+    }
+  }, [playerOpen, currentTrack, isPlaying]);
 
   useEffect(() => {
     setDownloadedFeedback(false);
@@ -133,7 +140,7 @@ export const NowPlayingModal: React.FC = () => {
 
   const parsedLyrics = useMemo(() => parseLrc(currentTrack?.syncedLyrics), [currentTrack?.syncedLyrics]);
 
-  if (!playerOpen || !currentTrack) return null;
+  if (!currentTrack || (!playerOpen && !keepMounted)) return null;
 
   const isFav = favoriteIds.has(currentTrack.id);
   const remaining = Math.max(0, (duration || 0) - currentTime);
@@ -205,6 +212,7 @@ export const NowPlayingModal: React.FC = () => {
           currentTime={currentTime}
           visualMode={stageVisualMode}
           compact
+          pausedByParent={!playerOpen}
         />
       </div>
       {renderStageModePills(true)}
@@ -572,9 +580,12 @@ export const NowPlayingModal: React.FC = () => {
   return (
     <div
       role="dialog"
-      aria-modal="true"
+      aria-modal={playerOpen}
+      aria-hidden={!playerOpen}
       aria-label="Music player"
-      className="fixed inset-0 z-50 flex flex-col justify-between overflow-hidden"
+      className={`fixed inset-0 z-50 flex flex-col justify-between overflow-hidden transition-opacity duration-200 ${
+        playerOpen ? 'opacity-100 pointer-events-auto visible' : 'opacity-0 pointer-events-none invisible'
+      }`}
     >
       <AdaptiveBackdrop palette={activePalette} finish={glassFinish} coverUrl={currentTrack.cover} />
 
@@ -678,6 +689,7 @@ export const NowPlayingModal: React.FC = () => {
                   isPlaying={isPlaying}
                   currentTime={currentTime}
                   visualMode={stageVisualMode}
+                  pausedByParent={!playerOpen}
                 />
               </div>
 
@@ -809,6 +821,7 @@ export const NowPlayingModal: React.FC = () => {
                     isPlaying={isPlaying}
                     currentTime={currentTime}
                     visualMode={stageVisualMode}
+                    pausedByParent={!playerOpen}
                   />
                 </div>
                 {renderStageModePills()}
@@ -929,6 +942,7 @@ export const NowPlayingModal: React.FC = () => {
                         currentTime={currentTime}
                         visualMode={stageVisualMode}
                         compact
+                        pausedByParent={!playerOpen}
                       />
                       <div className="absolute top-2.5 left-2.5 z-10">
                         {renderStageModePills(true)}

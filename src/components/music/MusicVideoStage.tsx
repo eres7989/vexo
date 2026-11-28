@@ -12,6 +12,7 @@ export interface MusicVideoStageProps {
   visualMode: StageVisualMode;
   compact?: boolean;
   blendRightEdge?: boolean;
+  pausedByParent?: boolean;
 }
 
 interface ResolvedVideoData {
@@ -45,6 +46,11 @@ function getCachedMusicVideo(
     return entry.video;
   }
   return undefined;
+}
+
+export function getCachedOfficialVideoId(trackId: string): string | undefined {
+  const cached = getCachedMusicVideo(trackId, 'official');
+  return cached?.videoId || undefined;
 }
 
 async function fetchOrReuseMusicVideo(
@@ -91,7 +97,7 @@ async function fetchOrReuseMusicVideo(
   return promise;
 }
 
-/** Pre-resolve official & lyric music video metadata for upcoming queue tracks so Next transitions feel instant. */
+/** Pre-resolve official & lyric music video metadata for upcoming queue/playlist tracks. */
 export function prefetchTrackVideos(track: Pick<Track, 'id' | 'title' | 'artist' | 'videoUrl'>) {
   if (!track?.id || !track.title) return;
   if (!track.videoUrl) {
@@ -100,103 +106,67 @@ export function prefetchTrackVideos(track: Pick<Track, 'id' | 'title' | 'artist'
   void fetchOrReuseMusicVideo(track, 'lyric');
 }
 
-export const MusicVideoStage: React.FC<MusicVideoStageProps> = ({
-  track,
-  isPlaying,
-  currentTime,
-  visualMode,
-  compact = false,
-  blendRightEdge = false,
+interface VideoSlotProps {
+  videoData: ResolvedVideoData | null;
+  directStreamUrl?: string;
+  active: boolean;
+  shouldPlay: boolean;
+  isLyricsSlot: boolean;
+  coverSrc: string;
+  trackTitle: string;
+  onFrameReady: (ready: boolean) => void;
+}
+
+const StageVideoLayer: React.FC<VideoSlotProps> = ({
+  videoData,
+  directStreamUrl = '',
+  active,
+  shouldPlay,
+  isLyricsSlot,
+  coverSrc,
+  trackTitle,
+  onFrameReady,
 }) => {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const ytHostRef = useRef<HTMLDivElement | null>(null);
   const ytPlayerRef = useRef<YTPlayerInstance | null>(null);
   const ytReadyRef = useRef(false);
-  const isPlayingRef = useRef(isPlaying);
-  isPlayingRef.current = isPlaying;
-
-  const seqRef = useRef(0);
-  const currentTimeRef = useRef(currentTime);
-  currentTimeRef.current = currentTime;
+  const shouldPlayRef = useRef(shouldPlay);
+  shouldPlayRef.current = shouldPlay;
+  const activeRef = useRef(active);
+  activeRef.current = active;
   const isSeekingRef = useRef(false);
-  const lastEmbedSyncRef = useRef(0);
+  const lastSyncRef = useRef(0);
 
-  const [resolvedVideo, setResolvedVideo] = useState<ResolvedVideoData | null>(null);
-  const [isLoadingVideo, setIsLoadingVideo] = useState(false);
-  const [videoFallbackMode, setVideoFallbackMode] = useState<'stream' | 'embed'>('stream');
-  const [videoFrameReady, setVideoFrameReady] = useState(false);
+  const [fallbackToEmbed, setFallbackToEmbed] = useState(false);
+  const [slotReady, setSlotReady] = useState(false);
 
-  const coverSrc = track.cover || FALLBACK_COVER;
-  const directStreamUrl = track.videoUrl?.trim() || '';
-  const isVideoMode = visualMode === 'video' || visualMode === 'lyrics';
-  const isLyricsVideoMode = visualMode === 'lyrics';
+  const streamUrl = isLyricsSlot
+    ? videoData?.streamUrl || ''
+    : directStreamUrl || videoData?.streamUrl || '';
+  const videoId = videoData?.videoId || '';
+  const mode: 'stream' | 'embed' | 'none' =
+    streamUrl && !fallbackToEmbed ? 'stream' : videoId ? 'embed' : 'none';
 
-  // Resolve official or lyrics video when in video/lyrics mode (bypass via track.videoUrl only for official video)
   useEffect(() => {
-    const reqSeq = ++seqRef.current;
-    setVideoFallbackMode('stream');
-    setVideoFrameReady(false);
-    isSeekingRef.current = false;
-    lastEmbedSyncRef.current = audioEngine.getCurrentTime() || currentTimeRef.current;
+    setFallbackToEmbed(false);
+    setSlotReady(false);
+    onFrameReady(false);
+  }, [streamUrl, videoId, onFrameReady]);
 
-    if (!isVideoMode) {
-      setIsLoadingVideo(false);
-      return;
-    }
-
-    if (visualMode === 'video' && directStreamUrl) {
-      setResolvedVideo(null);
-      setIsLoadingVideo(false);
-      return;
-    }
-
-    const variant: 'official' | 'lyric' = visualMode === 'lyrics' ? 'lyric' : 'official';
-    const cached = getCachedMusicVideo(track.id, variant);
-    if (cached !== undefined) {
-      setResolvedVideo(cached);
-      setIsLoadingVideo(false);
-      return;
-    }
-
-    setResolvedVideo(null);
-    setIsLoadingVideo(true);
-
-    const controller = new AbortController();
-    fetchOrReuseMusicVideo(track, variant, controller.signal)
-      .then((video) => {
-        if (seqRef.current !== reqSeq) return;
-        setResolvedVideo(video);
-        setIsLoadingVideo(false);
-      })
-      .catch(() => {
-        if (controller.signal.aborted || seqRef.current !== reqSeq) return;
-        setResolvedVideo(null);
-        setIsLoadingVideo(false);
-      });
-
-    return () => {
-      controller.abort();
-    };
-  }, [track.id, track.title, track.artist, directStreamUrl, visualMode, isVideoMode]);
-
-  const activeStreamUrl =
-    visualMode === 'lyrics'
-      ? resolvedVideo?.streamUrl || ''
-      : directStreamUrl || resolvedVideo?.streamUrl || '';
-  const activeVideoId = resolvedVideo?.videoId || '';
-  const activeEmbedUrl = resolvedVideo?.embedUrl || '';
-  const effectiveVideoMode: 'stream' | 'embed' =
-    !activeStreamUrl && (activeVideoId || activeEmbedUrl) ? 'embed' : videoFallbackMode;
-
-  // Mount real YouTube IFrame API player when in embed mode (deterministic ready, mute, play/pause, seek sync)
   useEffect(() => {
-    if (!isVideoMode || effectiveVideoMode !== 'embed' || !activeVideoId) {
-      return;
+    if (active) {
+      onFrameReady(slotReady);
     }
+  }, [active, slotReady, onFrameReady]);
+
+  // Keep YouTube IFrame layer alive once mounted for this videoId (no destroy/reload across Video/Cover/Lyrics switches)
+  useEffect(() => {
+    if (mode !== 'embed' || !videoId) return;
 
     let cancelled = false;
     ytReadyRef.current = false;
-    setVideoFrameReady(false);
+    setSlotReady(false);
 
     const hostEl = ytHostRef.current;
     if (!hostEl) return;
@@ -209,16 +179,13 @@ export const MusicVideoStage: React.FC<MusicVideoStageProps> = ({
     void loadYouTubeIframeAPI()
       .then((YT) => {
         if (cancelled) return;
-        const startSec = Math.max(
-          0,
-          Math.floor(audioEngine.getCurrentTime() || currentTimeRef.current || 0)
-        );
+        const startSec = Math.max(0, Math.floor(audioEngine.getCurrentTime()));
         const player = new YT.Player(mountNode, {
           width: '100%',
           height: '100%',
-          videoId: activeVideoId,
+          videoId,
           playerVars: {
-            autoplay: isPlayingRef.current ? 1 : 0,
+            autoplay: activeRef.current && shouldPlayRef.current ? 1 : 0,
             mute: 1,
             controls: 0,
             rel: 0,
@@ -244,15 +211,12 @@ export const MusicVideoStage: React.FC<MusicVideoStageProps> = ({
               ytReadyRef.current = true;
               try {
                 evt.target.mute();
-                const liveTarget = Math.max(
-                  0,
-                  audioEngine.getCurrentTime() || currentTimeRef.current || 0
-                );
+                const liveTarget = Math.max(0, audioEngine.getCurrentTime());
                 if (liveTarget > 1.5) {
                   evt.target.seekTo(liveTarget, true);
                 }
-                lastEmbedSyncRef.current = liveTarget;
-                if (isPlayingRef.current) {
+                lastSyncRef.current = liveTarget;
+                if (activeRef.current && shouldPlayRef.current) {
                   evt.target.playVideo();
                 } else {
                   evt.target.pauseVideo();
@@ -264,14 +228,15 @@ export const MusicVideoStage: React.FC<MusicVideoStageProps> = ({
             onStateChange: (evt) => {
               if (cancelled) return;
               if (evt.data === YT.PlayerState.PLAYING) {
-                setVideoFrameReady(true);
+                setSlotReady(true);
+                if (activeRef.current) onFrameReady(true);
               }
             },
             onError: () => {
               if (cancelled) return;
               ytReadyRef.current = false;
-              setVideoFrameReady(false);
-              setResolvedVideo(null);
+              setSlotReady(false);
+              if (activeRef.current) onFrameReady(false);
             },
           },
         });
@@ -279,8 +244,8 @@ export const MusicVideoStage: React.FC<MusicVideoStageProps> = ({
       })
       .catch(() => {
         if (!cancelled) {
-          setVideoFrameReady(false);
-          setResolvedVideo(null);
+          setSlotReady(false);
+          if (activeRef.current) onFrameReady(false);
         }
       });
 
@@ -298,158 +263,261 @@ export const MusicVideoStage: React.FC<MusicVideoStageProps> = ({
       }
       hostEl.innerHTML = '';
     };
-  }, [isVideoMode, effectiveVideoMode, activeVideoId, visualMode]);
+  }, [mode, videoId, onFrameReady]);
 
-  // Sync play/pause on mounted YouTube Player
+  // Play/pause + instant resync when becoming active or toggling play/pause
   useEffect(() => {
-    const player = ytPlayerRef.current;
-    if (!isVideoMode || effectiveVideoMode !== 'embed' || !ytReadyRef.current || !player) {
-      return;
-    }
-    try {
-      player.mute();
-      if (isPlaying) {
-        player.playVideo();
+    if (mode === 'embed') {
+      const player = ytPlayerRef.current;
+      if (!ytReadyRef.current || !player) return;
+      try {
+        player.mute();
+        if (active && shouldPlay) {
+          const target = Math.max(0, audioEngine.getCurrentTime());
+          const cur = player.getCurrentTime();
+          if (Number.isFinite(cur) && Math.abs(target - cur) > 1.5) {
+            player.seekTo(target, true);
+          }
+          lastSyncRef.current = target;
+          player.playVideo();
+        } else {
+          player.pauseVideo();
+        }
+      } catch {
+        // ignore busy player
+      }
+    } else if (mode === 'stream') {
+      const v = videoRef.current;
+      if (!v) return;
+      if (active && shouldPlay) {
+        const target = Math.max(0, audioEngine.getCurrentTime());
+        if (v.readyState >= 1 && Math.abs(target - v.currentTime) > 1.5) {
+          try {
+            v.currentTime = target;
+          } catch {
+            // ignore
+          }
+        }
+        v.play().catch(() => {});
       } else {
-        player.pauseVideo();
+        v.playbackRate = 1.0;
+        v.pause();
       }
-    } catch {
-      // ignore if player busy
     }
-  }, [isPlaying, isVideoMode, effectiveVideoMode]);
+  }, [active, shouldPlay, mode]);
 
-  // Keep YouTube embed synced tightly with audio seek / drift (> 1.8s)
+  // 200ms drift/seek sync only while this layer is actively visible & playing
   useEffect(() => {
-    const player = ytPlayerRef.current;
-    if (!isVideoMode || effectiveVideoMode !== 'embed' || !ytReadyRef.current || !player) {
-      return;
-    }
-    const target = Math.max(0, audioEngine.getCurrentTime() || currentTime);
-    try {
-      const vidTime = player.getCurrentTime();
-      if (Number.isFinite(vidTime) && Math.abs(target - vidTime) > 1.8) {
-        player.seekTo(target, true);
-      } else if (Math.abs(target - lastEmbedSyncRef.current) > 1.8) {
-        player.seekTo(target, true);
-      }
-    } catch {
-      if (Math.abs(target - lastEmbedSyncRef.current) > 1.8) {
+    if (!active) return;
+
+    const timer = window.setInterval(() => {
+      const liveTime = audioEngine.getCurrentTime();
+      if (mode === 'embed') {
+        const player = ytPlayerRef.current;
+        if (!ytReadyRef.current || !player) return;
         try {
-          player.seekTo(target, true);
+          const cur = player.getCurrentTime();
+          if (Number.isFinite(cur) && Math.abs(liveTime - cur) > 1.8) {
+            player.seekTo(liveTime, true);
+            lastSyncRef.current = liveTime;
+          }
         } catch {
           // ignore
         }
-      }
-    }
-    lastEmbedSyncRef.current = target;
-  }, [currentTime, isVideoMode, effectiveVideoMode]);
-
-  // Sync play/pause state with direct HTML5 video stream
-  useEffect(() => {
-    const video = videoRef.current;
-    if (!isVideoMode || effectiveVideoMode !== 'stream' || !activeStreamUrl || !video) {
-      return;
-    }
-
-    if (isPlaying) {
-      video.play().catch(() => {});
-    } else {
-      video.playbackRate = 1.0;
-      video.pause();
-    }
-  }, [isPlaying, visualMode, effectiveVideoMode, activeStreamUrl]);
-
-  // Smooth 120ms phase-lock loop against live audioEngine time (works for both HTMLAudio & YT Audio)
-  useEffect(() => {
-    isSeekingRef.current = false;
-    const video = videoRef.current;
-    if (!isVideoMode || effectiveVideoMode !== 'stream' || !activeStreamUrl || !video) {
-      return;
-    }
-
-    const syncPhase = () => {
-      if (video.readyState < 1) return;
-      if (isSeekingRef.current || video.seeking) return;
-
-      const liveAudioTime = audioEngine.getCurrentTime() || currentTimeRef.current;
-      const targetSec =
-        Number.isFinite(video.duration) && video.duration > 0
-          ? Math.min(Math.max(0, liveAudioTime), Math.max(0, video.duration - 0.15))
-          : Math.max(0, liveAudioTime);
-
-      const drift = targetSec - video.currentTime;
-
-      if (Math.abs(drift) > 1.8) {
-        try {
-          isSeekingRef.current = true;
-          video.playbackRate = 1.0;
-          video.currentTime = targetSec;
-          if (!video.seeking) {
+      } else if (mode === 'stream') {
+        const v = videoRef.current;
+        if (!v || v.readyState < 1 || isSeekingRef.current || v.seeking) return;
+        const targetSec =
+          Number.isFinite(v.duration) && v.duration > 0
+            ? Math.min(Math.max(0, liveTime), Math.max(0, v.duration - 0.15))
+            : Math.max(0, liveTime);
+        const drift = targetSec - v.currentTime;
+        if (Math.abs(drift) > 1.8) {
+          try {
+            isSeekingRef.current = true;
+            v.playbackRate = 1.0;
+            v.currentTime = targetSec;
+            if (!v.seeking) isSeekingRef.current = false;
+          } catch {
             isSeekingRef.current = false;
           }
-        } catch {
-          isSeekingRef.current = false;
+        } else if (shouldPlay && !v.paused && Math.abs(drift) > 0.05) {
+          v.playbackRate = Math.max(0.75, Math.min(1.25, 1 + drift * 0.45));
+        } else if (v.playbackRate !== 1) {
+          v.playbackRate = 1.0;
         }
-        return;
       }
-
-      if (isPlaying && !video.paused && Math.abs(drift) > 0.05) {
-        video.playbackRate = Math.max(0.75, Math.min(1.25, 1 + drift * 0.45));
-      } else if (video.playbackRate !== 1) {
-        video.playbackRate = 1.0;
-      }
-    };
-
-    const timer = window.setInterval(syncPhase, 120);
+    }, 200);
 
     return () => {
       window.clearInterval(timer);
       isSeekingRef.current = false;
-      if (video.playbackRate !== 1) {
-        video.playbackRate = 1.0;
+      if (videoRef.current && videoRef.current.playbackRate !== 1) {
+        videoRef.current.playbackRate = 1.0;
       }
     };
-  }, [isPlaying, visualMode, videoFallbackMode, activeStreamUrl]);
+  }, [active, shouldPlay, mode]);
 
-  const handleVideoLoaded = () => {
-    const video = videoRef.current;
-    if (!video) return;
-    setVideoFrameReady(true);
-    isSeekingRef.current = false;
-    video.playbackRate = 1.0;
+  if (mode === 'none') return null;
 
-    const liveAudioTime = audioEngine.getCurrentTime() || currentTimeRef.current;
-    const targetSec =
-      Number.isFinite(video.duration) && video.duration > 0
-        ? Math.min(Math.max(0, liveAudioTime), Math.max(0, video.duration - 0.15))
-        : Math.max(0, liveAudioTime);
+  return (
+    <div
+      aria-hidden={!active}
+      className={`absolute inset-0 transition-opacity duration-300 ${
+        active ? 'opacity-100 z-[2]' : 'opacity-0 pointer-events-none z-0'
+      }`}
+    >
+      {mode === 'stream' && (
+        <video
+          key={streamUrl}
+          ref={videoRef}
+          src={streamUrl}
+          poster={coverSrc}
+          muted
+          playsInline
+          preload="auto"
+          loop={false}
+          onLoadedMetadata={() => {
+            const v = videoRef.current;
+            if (!v) return;
+            setSlotReady(true);
+            if (activeRef.current) onFrameReady(true);
+            const live = audioEngine.getCurrentTime();
+            if (Math.abs(v.currentTime - live) > 0.65) {
+              try {
+                v.currentTime = live;
+              } catch {
+                // ignore
+              }
+            }
+            if (activeRef.current && shouldPlayRef.current) {
+              v.play().catch(() => {});
+            }
+          }}
+          onCanPlay={() => {
+            setSlotReady(true);
+            if (activeRef.current) onFrameReady(true);
+          }}
+          onSeeking={() => {
+            isSeekingRef.current = true;
+          }}
+          onSeeked={() => {
+            isSeekingRef.current = false;
+          }}
+          onError={() => {
+            isSeekingRef.current = false;
+            if (videoId) {
+              setFallbackToEmbed(true);
+            } else {
+              setSlotReady(false);
+              if (activeRef.current) onFrameReady(false);
+            }
+          }}
+          className={`w-full h-full ${isLyricsSlot ? 'object-contain' : 'object-cover'} ${
+            slotReady ? 'opacity-100' : 'opacity-0'
+          } transition-opacity duration-500`}
+        />
+      )}
 
-    if (Math.abs(video.currentTime - targetSec) > 0.65) {
-      try {
-        isSeekingRef.current = true;
-        video.currentTime = targetSec;
-        if (!video.seeking) {
-          isSeekingRef.current = false;
-        }
-      } catch {
-        isSeekingRef.current = false;
-      }
+      {mode === 'embed' && (
+        <div
+          ref={ytHostRef}
+          title={`${trackTitle} ${isLyricsSlot ? 'Lyrics Video' : 'Official Video'}`}
+          className={`w-full h-full pointer-events-none transition-opacity duration-500 ${
+            isLyricsSlot ? 'bg-black' : ''
+          } ${slotReady ? 'opacity-100' : 'opacity-0'}`}
+        />
+      )}
+    </div>
+  );
+};
+
+export const MusicVideoStage: React.FC<MusicVideoStageProps> = ({
+  track,
+  isPlaying,
+  visualMode,
+  compact = false,
+  blendRightEdge = false,
+  pausedByParent = false,
+}) => {
+  const seqRef = useRef(0);
+
+  const [officialVideo, setOfficialVideo] = useState<ResolvedVideoData | null>(() =>
+    getCachedMusicVideo(track.id, 'official') ?? null
+  );
+  const [lyricVideo, setLyricVideo] = useState<ResolvedVideoData | null>(() =>
+    getCachedMusicVideo(track.id, 'lyric') ?? null
+  );
+  const [isLoadingVideos, setIsLoadingVideos] = useState(false);
+  const [activeLayerReady, setActiveLayerReady] = useState(false);
+
+  const coverSrc = track.cover || FALLBACK_COVER;
+  const directStreamUrl = track.videoUrl?.trim() || '';
+  const shouldPlay = isPlaying && !pausedByParent;
+  const isVideoMode = visualMode === 'video' || visualMode === 'lyrics';
+  const isLyricsVideoMode = visualMode === 'lyrics';
+
+  // Load Cover + Official Video + Lyrics Video together per track so switching between them is 0ms instant
+  useEffect(() => {
+    const reqSeq = ++seqRef.current;
+    setActiveLayerReady(false);
+
+    if (track.cover && typeof window !== 'undefined') {
+      const img = new Image();
+      img.src = track.cover;
     }
 
-    if (isPlaying) {
-      video.play().catch(() => {});
-    }
-  };
+    const cachedOfficial = getCachedMusicVideo(track.id, 'official');
+    const cachedLyric = getCachedMusicVideo(track.id, 'lyric');
 
-  const handleVideoError = () => {
-    isSeekingRef.current = false;
-    if (activeVideoId || activeEmbedUrl) {
-      setVideoFallbackMode('embed');
+    if (directStreamUrl) {
+      setOfficialVideo(null);
+    } else if (cachedOfficial !== undefined) {
+      setOfficialVideo(cachedOfficial);
     } else {
-      setVideoFrameReady(false);
-      setResolvedVideo(null);
+      setOfficialVideo(null);
     }
-  };
+
+    if (cachedLyric !== undefined) {
+      setLyricVideo(cachedLyric);
+    } else {
+      setLyricVideo(null);
+    }
+
+    const needOfficial = !directStreamUrl && cachedOfficial === undefined;
+    const needLyric = cachedLyric === undefined;
+
+    if (!needOfficial && !needLyric) {
+      setIsLoadingVideos(false);
+      return;
+    }
+
+    setIsLoadingVideos(true);
+    const controller = new AbortController();
+
+    Promise.all([
+      needOfficial
+        ? fetchOrReuseMusicVideo(track, 'official', controller.signal)
+        : Promise.resolve(cachedOfficial ?? null),
+      needLyric
+        ? fetchOrReuseMusicVideo(track, 'lyric', controller.signal)
+        : Promise.resolve(cachedLyric ?? null),
+    ])
+      .then(([off, lyr]) => {
+        if (seqRef.current !== reqSeq || controller.signal.aborted) return;
+        if (!directStreamUrl) setOfficialVideo(off);
+        setLyricVideo(lyr);
+        setIsLoadingVideos(false);
+      })
+      .catch(() => {
+        if (seqRef.current !== reqSeq || controller.signal.aborted) return;
+        setIsLoadingVideos(false);
+      });
+
+    return () => {
+      controller.abort();
+    };
+  }, [track.id, track.title, track.artist, track.cover, directStreamUrl]);
 
   const handleCoverError = (e: React.SyntheticEvent<HTMLImageElement>) => {
     if (!e.currentTarget.src.endsWith(FALLBACK_COVER)) {
@@ -457,19 +525,27 @@ export const MusicVideoStage: React.FC<MusicVideoStageProps> = ({
     }
   };
 
-  const showKenBurnsBackdrop =
-    isVideoMode &&
-    (isLoadingVideo || (!activeStreamUrl && !activeVideoId && !activeEmbedUrl) || !videoFrameReady);
+  const hasOfficial = Boolean(directStreamUrl || officialVideo?.streamUrl || officialVideo?.videoId);
+  const hasLyric = Boolean(lyricVideo?.streamUrl || lyricVideo?.videoId);
+  const sameVideoId =
+    !directStreamUrl &&
+    Boolean(officialVideo?.videoId) &&
+    officialVideo?.videoId === lyricVideo?.videoId;
 
-  const noVideoFound = isVideoMode && !isLoadingVideo && !activeStreamUrl && !activeVideoId && !activeEmbedUrl;
+  const noVideoFound =
+    isVideoMode &&
+    !isLoadingVideos &&
+    ((visualMode === 'video' && !hasOfficial) || (visualMode === 'lyrics' && !hasLyric));
+
+  const showKenBurnsBackdrop = isVideoMode && (!activeLayerReady || noVideoFound);
 
   return (
     <div className="relative w-full h-full overflow-hidden select-none bg-[#0a0a0f]">
-      {/* Blurred ambient cover backdrop behind video/loading (softens letterbox/pillarbox edges instead of harsh black) */}
+      {/* Blurred ambient cover backdrop behind video/loading */}
       {isVideoMode && (
         <div
           aria-hidden="true"
-          className={`absolute inset-0 overflow-hidden transition-opacity duration-700 ${
+          className={`absolute inset-0 overflow-hidden transition-opacity duration-500 ${
             showKenBurnsBackdrop
               ? 'opacity-100'
               : isLyricsVideoMode
@@ -491,50 +567,40 @@ export const MusicVideoStage: React.FC<MusicVideoStageProps> = ({
         </div>
       )}
 
-      {/* Official / Lyrics Music Video Stream */}
-      {isVideoMode && effectiveVideoMode === 'stream' && activeStreamUrl && (
-        <video
-          key={`${visualMode}:${activeStreamUrl}`}
-          ref={videoRef}
-          src={activeStreamUrl}
-          poster={coverSrc}
-          muted
-          playsInline
-          loop={false}
-          onLoadedMetadata={handleVideoLoaded}
-          onCanPlay={() => setVideoFrameReady(true)}
-          onSeeking={() => {
-            isSeekingRef.current = true;
-          }}
-          onSeeked={() => {
-            isSeekingRef.current = false;
-          }}
-          onError={handleVideoError}
-          className={`relative z-[1] w-full h-full transition-opacity duration-700 ${
-            isLyricsVideoMode ? 'object-contain' : 'object-cover'
-          } ${videoFrameReady ? 'opacity-100' : 'opacity-0'}`}
+      {/* Pre-mounted Official Video Layer (stays warm even when toggling Cover or Lyrics) */}
+      <StageVideoLayer
+        videoData={officialVideo}
+        directStreamUrl={directStreamUrl}
+        active={!pausedByParent && (visualMode === 'video' || (sameVideoId && visualMode === 'lyrics'))}
+        shouldPlay={shouldPlay}
+        isLyricsSlot={Boolean(sameVideoId && visualMode === 'lyrics')}
+        coverSrc={coverSrc}
+        trackTitle={track.title}
+        onFrameReady={setActiveLayerReady}
+      />
+
+      {/* Pre-mounted Lyrics Video Layer (when distinct from Official Video) */}
+      {!sameVideoId && (
+        <StageVideoLayer
+          videoData={lyricVideo}
+          active={!pausedByParent && visualMode === 'lyrics'}
+          shouldPlay={shouldPlay}
+          isLyricsSlot
+          coverSrc={coverSrc}
+          trackTitle={track.title}
+          onFrameReady={setActiveLayerReady}
         />
       )}
 
-      {/* Clean Muted YouTube IFrame API Stage */}
-      {isVideoMode && effectiveVideoMode === 'embed' && activeVideoId && (
-        <div
-          ref={ytHostRef}
-          className={`relative z-[1] w-full h-full pointer-events-none transition-opacity duration-700 ${
-            isLyricsVideoMode ? 'bg-black' : ''
-          } ${videoFrameReady ? 'opacity-100' : 'opacity-0'}`}
-        />
-      )}
-
-      {/* Crisp Cover Art Mode */}
-      {visualMode === 'art' && (
-        <img
-          src={coverSrc}
-          alt={track.title}
-          onError={handleCoverError}
-          className="w-full h-full object-cover transition duration-500"
-        />
-      )}
+      {/* Always-mounted Cover Art Layer for instant 0ms Video/Cover/Lyrics switching */}
+      <img
+        src={coverSrc}
+        alt={track.title}
+        onError={handleCoverError}
+        className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-300 ${
+          visualMode === 'art' ? 'opacity-100 z-[3]' : 'opacity-0 pointer-events-none z-0'
+        }`}
+      />
 
       {/* Subtle Fallback Hint when no video was found */}
       {noVideoFound && (
@@ -552,7 +618,7 @@ export const MusicVideoStage: React.FC<MusicVideoStageProps> = ({
       {/* Soft Edge Blending Overlays */}
       <div
         aria-hidden="true"
-        className={`pointer-events-none absolute inset-0 z-[2] bg-gradient-to-t ${
+        className={`pointer-events-none absolute inset-0 z-[4] bg-gradient-to-t ${
           isLyricsVideoMode
             ? 'from-black/30 via-transparent to-black/15'
             : 'from-black/75 via-transparent to-black/35'
@@ -561,7 +627,7 @@ export const MusicVideoStage: React.FC<MusicVideoStageProps> = ({
       {!blendRightEdge && (
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 z-[2]"
+          className="pointer-events-none absolute inset-0 z-[4]"
           style={{
             boxShadow: isLyricsVideoMode
               ? 'inset 0 0 32px rgba(0, 0, 0, 0.2)'

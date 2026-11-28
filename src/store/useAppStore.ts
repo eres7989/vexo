@@ -20,7 +20,7 @@ import type {
 } from '../types/media';
 import { SEED_ALBUMS, SEED_ARTISTS, SEED_GAMES, SEED_MOVIES, SEED_TRACKS } from '../data/seedCatalog';
 import { audioEngine } from '../audio/audioEngine';
-import { prefetchTrackVideos } from '../components/music/MusicVideoStage';
+import { getCachedOfficialVideoId, prefetchTrackVideos } from '../components/music/MusicVideoStage';
 import { loadYouTubeIframeAPI } from '../lib/youtubeApi';
 import { extractPaletteFromImage, hashPalette } from '../utils/colorExtract';
 import { db, type FavoriteEntry } from '../db/storage';
@@ -118,6 +118,7 @@ interface AppState {
 
   // Actions
   setTab: (tab: AppTab) => void;
+  prefetchTracks: (tracks: Track[], limit?: number) => void;
   setSearchOpen: (open: boolean) => void;
   setSettingsOpen: (open: boolean) => void;
   setPlayerOpen: (open: boolean) => void;
@@ -1042,24 +1043,47 @@ export const useAppStore = create<AppState>((set, get) => {
       track.source === 'local' ||
       track.source === 'ytmusic';
 
-    // Pre-fetch current track videos + next 2 queue tracks (audio resolve, videos, lyrics) for instant Next transitions
+    const prefetchedCoverUrls = new Set<string>();
+    const prefetchSingleTrackBundle = (candidate: Track) => {
+      if (!candidate?.id) return;
+      if (candidate.cover && !prefetchedCoverUrls.has(candidate.cover) && typeof window !== 'undefined') {
+        prefetchedCoverUrls.add(candidate.cover);
+        if (prefetchedCoverUrls.size > 300) {
+          const oldest = prefetchedCoverUrls.values().next().value;
+          if (oldest !== undefined) prefetchedCoverUrls.delete(oldest);
+        }
+        const img = new Image();
+        img.src = candidate.cover;
+      }
+      if (candidate.source === 'ytmusic') {
+        audioEngine.prefetchAudio(candidate.audioUrl);
+        void fetch(`/api/music/prefetch?id=${encodeURIComponent(candidate.id)}`).catch(() => {});
+      }
+      prefetchTrackVideos(candidate);
+      prefetchLyricsInBackground(candidate);
+    };
+
+    const scheduleTrackBundlePrefetch = (list: Track[], limit = 6) => {
+      if (typeof window === 'undefined' || !Array.isArray(list) || list.length === 0) return;
+      const slice = list.slice(0, Math.max(1, limit));
+      slice.forEach((item, idx) => {
+        if (!item?.id) return;
+        window.setTimeout(() => {
+          prefetchSingleTrackBundle(item);
+        }, Math.floor(idx / 2) * 220);
+      });
+    };
+
+    // Pre-fetch current track videos + next 5 queue tracks (cover, audio resolve, official/lyric videos, lyrics)
     prefetchTrackVideos(track);
     const curIdx = finalQueue.findIndex((t) => t.id === track.id);
-    const upcomingOffsets = [1, 2];
-    for (const offset of upcomingOffsets) {
+    const upcomingTracks: Track[] = [];
+    for (let offset = 1; offset <= 5; offset++) {
       if (finalQueue.length <= offset) break;
-      const nextItem = finalQueue[(Math.max(0, curIdx) + offset) % finalQueue.length];
-      if (!nextItem || nextItem.id === track.id) continue;
-      window.setTimeout(() => {
-        if (get().currentTrack?.id !== track.id) return;
-        if (nextItem.source === 'ytmusic') {
-          audioEngine.prefetchAudio(nextItem.audioUrl);
-          void fetch(`/api/music/prefetch?id=${encodeURIComponent(nextItem.id)}`).catch(() => {});
-        }
-        prefetchTrackVideos(nextItem);
-        prefetchLyricsInBackground(nextItem);
-      }, offset * 350);
+      const cand = finalQueue[(Math.max(0, curIdx) + offset) % finalQueue.length];
+      if (cand && cand.id !== track.id) upcomingTracks.push(cand);
     }
+    scheduleTrackBundlePrefetch(upcomingTracks, 5);
     const preferredAudioUrl = resolveAudioUrlForQuality(
       track.audioUrl,
       track.source,
@@ -1074,8 +1098,10 @@ export const useAppStore = create<AppState>((set, get) => {
       set({ isPlaying: true });
     };
 
+    const altYtVideoId = getCachedOfficialVideoId(track.id);
+
     try {
-      await audioEngine.loadAndPlay(preferredAudioUrl, preferCors);
+      await audioEngine.loadAndPlay(preferredAudioUrl, preferCors, altYtVideoId);
       handleLoadSuccess();
     } catch {
       if (seq !== playRequestSeq) return;
@@ -1083,7 +1109,7 @@ export const useAppStore = create<AppState>((set, get) => {
         preferredAudioUrl !== track.audioUrl || (preferCors && !track.audioUrl.startsWith('/'));
       try {
         if (!shouldRetryWithoutCors) throw new Error('Skip duplicate failing local request');
-        await audioEngine.loadAndPlay(track.audioUrl, false);
+        await audioEngine.loadAndPlay(track.audioUrl, false, altYtVideoId);
         handleLoadSuccess();
       } catch {
         if (seq !== playRequestSeq) return;
@@ -1366,6 +1392,26 @@ export const useAppStore = create<AppState>((set, get) => {
     },
 
     setTab: (tab) => set({ activeTab: tab, selectedAlbum: null, selectedArtist: null }),
+    prefetchTracks: (trackList, limit = 6) => {
+      if (typeof window === 'undefined' || !Array.isArray(trackList) || trackList.length === 0) return;
+      void loadYouTubeIframeAPI().catch(() => {});
+      const slice = trackList.slice(0, Math.max(1, limit));
+      slice.forEach((cand, idx) => {
+        if (!cand?.id) return;
+        window.setTimeout(() => {
+          if (cand.cover) {
+            const img = new Image();
+            img.src = cand.cover;
+          }
+          if (cand.source === 'ytmusic') {
+            audioEngine.prefetchAudio(cand.audioUrl);
+            void fetch(`/api/music/prefetch?id=${encodeURIComponent(cand.id)}`).catch(() => {});
+          }
+          prefetchTrackVideos(cand);
+          prefetchLyricsInBackground(cand);
+        }, Math.floor(idx / 2) * 200);
+      });
+    },
     setSearchOpen: (open) => set({ searchOpen: open }),
     setSettingsOpen: (open) => set({ settingsOpen: open }),
     setPlayerOpen: (open) => set({ playerOpen: open }),
@@ -2182,13 +2228,8 @@ export const useAppStore = create<AppState>((set, get) => {
               }
             });
           }
-          const firstYt = liveTracks.find((t) => t.source === 'ytmusic');
-          if (firstYt) {
-            void loadYouTubeIframeAPI().catch(() => {});
-            audioEngine.prefetchAudio(firstYt.audioUrl);
-            prefetchTrackVideos(firstYt);
-            prefetchLyricsInBackground(firstYt);
-          }
+          const liveSlice = liveTracks.slice(0, 6);
+          get().prefetchTracks(liveSlice, 6);
         }
         if (moviesRes.status === 'fulfilled' && Array.isArray(moviesRes.value?.items) && moviesRes.value.items.length > 0) {
           const liveMovies: CinemaItem[] = moviesRes.value.items;

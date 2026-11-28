@@ -80,6 +80,7 @@ export const MusicHubView: React.FC = () => {
     activeUserPlaylistId,
     selectUserPlaylist,
     openPlaylistModal,
+    prefetchTracks,
     renamePlaylist,
     deletePlaylist,
     removeTrackFromPlaylist,
@@ -162,7 +163,11 @@ export const MusicHubView: React.FC = () => {
       if (seq !== searchSeqRef.current) return;
       const data = (await r.json()) as { tracks?: Track[] };
       if (seq !== searchSeqRef.current) return;
-      setResults(data.tracks || []);
+      const found = data.tracks || [];
+      setResults(found);
+      if (found.length > 0) {
+        prefetchTracks(found, 6);
+      }
     } catch (err) {
       if ((err as Error)?.name === 'AbortError' || seq !== searchSeqRef.current) return;
       setResults([]);
@@ -180,6 +185,12 @@ export const MusicHubView: React.FC = () => {
         : null,
     [results, sectionView, activeUserPlaylistId, userPlaylists]
   );
+
+  useEffect(() => {
+    if (activeUserPlaylist?.tracks?.length) {
+      prefetchTracks(activeUserPlaylist.tracks, 8);
+    }
+  }, [activeUserPlaylist?.id, activeUserPlaylist?.tracks, prefetchTracks]);
 
   const baseTracks = useMemo(() => {
     const raw = results ?? (activeUserPlaylist ? activeUserPlaylist.tracks : [...localTracks, ...tracks]);
