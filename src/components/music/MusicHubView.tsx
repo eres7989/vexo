@@ -406,7 +406,7 @@ export const MusicHubView: React.FC = () => {
                 key={src.id}
                 type="button"
                 onClick={() => handleSourceChange(src.id)}
-                className={`px-3.5 py-1.5 rounded-full text-xs font-semibold shrink-0 cursor-pointer transition inline-flex items-center gap-1.5 ${
+                className={`px-3.5 py-1.5 min-h-[38px] sm:min-h-0 rounded-full text-xs font-semibold shrink-0 cursor-pointer transition inline-flex items-center gap-1.5 ${
                   sourceFilter === src.id
                     ? 'bg-white text-black shadow'
                     : 'liquid-pill text-white/80 hover:text-white'
@@ -430,7 +430,7 @@ export const MusicHubView: React.FC = () => {
             <button
               type="button"
               onClick={() => openPlaylistModal(null)}
-              className="px-3 py-1.5 rounded-full text-[11px] font-semibold shrink-0 cursor-pointer transition inline-flex items-center gap-1 bg-emerald-500/20 border border-emerald-400/40 text-emerald-200 hover:bg-emerald-500/30"
+              className="px-3 py-1.5 min-h-[38px] sm:min-h-0 rounded-full text-[11px] font-semibold shrink-0 cursor-pointer transition inline-flex items-center gap-1 bg-emerald-500/20 border border-emerald-400/40 text-emerald-200 hover:bg-emerald-500/30"
             >
               <Plus className="w-3 h-3" />
               Playlist
@@ -438,7 +438,7 @@ export const MusicHubView: React.FC = () => {
             <button
               type="button"
               onClick={handleDiscoverReset}
-              className={`px-3 py-1.5 rounded-full text-[11px] font-semibold shrink-0 cursor-pointer transition ${
+              className={`px-3 py-1.5 min-h-[38px] sm:min-h-0 rounded-full text-[11px] font-semibold shrink-0 cursor-pointer transition inline-flex items-center ${
                 sectionView === 'home' && !results && !activeUserPlaylistId
                   ? 'bg-[#10b981] text-black'
                   : 'liquid-glass text-white/80'
@@ -462,7 +462,7 @@ export const MusicHubView: React.FC = () => {
                     setSectionView('home');
                     setShowAllTracks(false);
                   }}
-                  className={`px-3 py-1.5 rounded-full text-[11px] font-semibold shrink-0 cursor-pointer transition inline-flex items-center gap-1 ${
+                  className={`px-3 py-1.5 min-h-[38px] sm:min-h-0 rounded-full text-[11px] font-semibold shrink-0 cursor-pointer transition inline-flex items-center gap-1 ${
                     isPlActive ? 'bg-[#10b981] text-black' : 'liquid-glass text-white/80'
                   }`}
                 >
@@ -474,7 +474,7 @@ export const MusicHubView: React.FC = () => {
             <button
               type="button"
               onClick={() => setSectionView('artists')}
-              className={`px-3 py-1.5 rounded-full text-[11px] font-semibold shrink-0 cursor-pointer transition ${
+              className={`px-3 py-1.5 min-h-[38px] sm:min-h-0 rounded-full text-[11px] font-semibold shrink-0 cursor-pointer transition inline-flex items-center ${
                 sectionView === 'artists'
                   ? 'bg-[#10b981] text-black'
                   : 'liquid-glass text-white/80'
@@ -485,7 +485,7 @@ export const MusicHubView: React.FC = () => {
             <button
               type="button"
               onClick={() => setSectionView('albums')}
-              className={`px-3 py-1.5 rounded-full text-[11px] font-semibold shrink-0 cursor-pointer transition ${
+              className={`px-3 py-1.5 min-h-[38px] sm:min-h-0 rounded-full text-[11px] font-semibold shrink-0 cursor-pointer transition inline-flex items-center ${
                 sectionView === 'albums'
                   ? 'bg-[#10b981] text-black'
                   : 'liquid-glass text-white/80'
@@ -503,7 +503,7 @@ export const MusicHubView: React.FC = () => {
                   key={mood}
                   type="button"
                   onClick={() => void searchMusic(mood)}
-                  className={`px-3 py-1.5 rounded-full text-[11px] font-semibold shrink-0 cursor-pointer transition ${
+                  className={`px-3 py-1.5 min-h-[38px] sm:min-h-0 rounded-full text-[11px] font-semibold shrink-0 cursor-pointer transition inline-flex items-center ${
                     activeMood
                       ? 'bg-emerald-500/25 border border-emerald-400/40 text-emerald-200'
                       : 'liquid-glass text-white/75 hover:bg-white/15'
@@ -690,7 +690,7 @@ export const MusicHubView: React.FC = () => {
                         setPlaylistNameDraft(activeUserPlaylist.name);
                         setEditingPlaylistName(true);
                       }}
-                      className="w-8 h-8 rounded-full liquid-pill flex items-center justify-center text-white/75 hover:text-white shrink-0 cursor-pointer transition"
+                      className="w-9 h-9 sm:w-8 sm:h-8 rounded-full liquid-pill flex items-center justify-center text-white/75 hover:text-white shrink-0 cursor-pointer transition"
                     >
                       <Pencil className="w-3.5 h-3.5" />
                     </button>
@@ -1004,7 +1004,7 @@ export const MusicHubView: React.FC = () => {
                   </span>
 
                   {/* 6. Download, Playlist, Favorite + Play Controls */}
-                  <div className="flex items-center gap-0.5 sm:gap-1 shrink-0">
+                  <div className="flex items-center gap-1 shrink-0">
                     {track.source !== 'synth' && (
                       <button
                         type="button"
@@ -1014,7 +1014,7 @@ export const MusicHubView: React.FC = () => {
                           e.stopPropagation();
                           handleDownloadTrack(track);
                         }}
-                        className={`p-1.5 sm:p-2 rounded-full cursor-pointer transition ${
+                        className={`hidden sm:inline-flex items-center justify-center p-1.5 sm:p-2 rounded-full cursor-pointer transition ${
                           downloadedTrackId === track.id
                             ? 'text-emerald-400'
                             : 'text-white/50 hover:text-white'
@@ -1036,7 +1036,7 @@ export const MusicHubView: React.FC = () => {
                           e.stopPropagation();
                           void removeTrackFromPlaylist(activeUserPlaylist.id, track.id);
                         }}
-                        className="p-1.5 sm:p-2 rounded-full cursor-pointer transition text-white/50 hover:text-rose-400"
+                        className="w-9 h-9 sm:w-8 sm:h-8 inline-flex items-center justify-center rounded-full cursor-pointer transition text-white/50 hover:text-rose-400"
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>
@@ -1049,7 +1049,7 @@ export const MusicHubView: React.FC = () => {
                           e.stopPropagation();
                           openPlaylistModal(track);
                         }}
-                        className="p-1.5 sm:p-2 rounded-full cursor-pointer transition text-white/50 hover:text-emerald-300"
+                        className="hidden sm:inline-flex items-center justify-center p-1.5 sm:p-2 rounded-full cursor-pointer transition text-white/50 hover:text-emerald-300"
                       >
                         <ListPlus className="w-4 h-4" />
                       </button>
@@ -1061,7 +1061,7 @@ export const MusicHubView: React.FC = () => {
                         e.stopPropagation();
                         void toggleFavorite(track, 'music');
                       }}
-                      className={`p-1.5 sm:p-2 rounded-full cursor-pointer transition ${
+                      className={`w-10 h-10 sm:w-8 sm:h-8 inline-flex items-center justify-center rounded-full cursor-pointer transition ${
                         fav ? 'text-rose-400' : 'text-white/50 hover:text-white'
                       }`}
                     >
@@ -1074,7 +1074,7 @@ export const MusicHubView: React.FC = () => {
                         e.stopPropagation();
                         handleButtonPlayPause(track, displayTracks);
                       }}
-                      className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 cursor-pointer transition ${
+                      className={`w-10 h-10 sm:w-8 sm:h-8 rounded-full flex items-center justify-center shrink-0 cursor-pointer transition ${
                         isActive
                           ? 'bg-[#10b981] text-black shadow-[0_0_14px_rgba(16,185,129,0.5)]'
                           : 'bg-white/12 text-white hover:bg-white/25'
@@ -1151,7 +1151,7 @@ export const MusicHubView: React.FC = () => {
                 type="button"
                 aria-label="Scroll albums left"
                 onClick={() => scrollAlbums(-1)}
-                className="w-7 h-7 rounded-full liquid-pill flex items-center justify-center text-white/80 hover:text-white cursor-pointer"
+                className="w-9 h-9 sm:w-8 sm:h-8 rounded-full liquid-pill flex items-center justify-center text-white/80 hover:text-white cursor-pointer"
               >
                 <ChevronLeft className="w-4 h-4" />
               </button>
@@ -1159,7 +1159,7 @@ export const MusicHubView: React.FC = () => {
                 type="button"
                 aria-label="Scroll albums right"
                 onClick={() => scrollAlbums(1)}
-                className="w-7 h-7 rounded-full liquid-pill flex items-center justify-center text-white/80 hover:text-white cursor-pointer"
+                className="w-9 h-9 sm:w-8 sm:h-8 rounded-full liquid-pill flex items-center justify-center text-white/80 hover:text-white cursor-pointer"
               >
                 <ChevronRight className="w-4 h-4" />
               </button>

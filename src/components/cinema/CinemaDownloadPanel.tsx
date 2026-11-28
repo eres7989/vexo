@@ -284,7 +284,7 @@ export const CinemaDownloadPanel: React.FC<CinemaDownloadPanelProps> = ({
               <button
                 type="button"
                 onClick={() => setPackOnly(false)}
-                className={`px-3 py-1 rounded-full text-[11px] font-bold cursor-pointer transition ${
+                className={`min-h-[38px] sm:min-h-0 px-3 py-1 rounded-full text-[11px] font-bold cursor-pointer transition ${
                   !packOnly ? 'bg-white text-black shadow-sm' : 'text-white/75 hover:text-white'
                 }`}
               >
@@ -293,7 +293,7 @@ export const CinemaDownloadPanel: React.FC<CinemaDownloadPanelProps> = ({
               <button
                 type="button"
                 onClick={() => setPackOnly(true)}
-                className={`px-3 py-1 rounded-full text-[11px] font-bold cursor-pointer transition ${
+                className={`min-h-[38px] sm:min-h-0 px-3 py-1 rounded-full text-[11px] font-bold cursor-pointer transition ${
                   packOnly ? 'bg-white text-black shadow-sm' : 'text-white/75 hover:text-white'
                 }`}
               >
@@ -307,7 +307,7 @@ export const CinemaDownloadPanel: React.FC<CinemaDownloadPanelProps> = ({
               key={q}
               type="button"
               onClick={() => setQualityFilter(q)}
-              className={`px-3 py-1 rounded-full text-[11px] font-semibold cursor-pointer transition ${
+              className={`min-h-[38px] sm:min-h-0 px-3 py-1 rounded-full text-[11px] font-semibold cursor-pointer transition ${
                 qualityFilter === q
                   ? 'bg-white text-black font-bold shadow-sm'
                   : 'liquid-pill text-white/80 hover:text-white'
@@ -322,7 +322,7 @@ export const CinemaDownloadPanel: React.FC<CinemaDownloadPanelProps> = ({
           <button
             type="button"
             onClick={() => setVerifiedOnly((v) => !v)}
-            className={`px-3 py-1 rounded-full text-[11px] font-semibold flex items-center gap-1.5 cursor-pointer transition ${
+            className={`min-h-[38px] sm:min-h-0 px-3 py-1 rounded-full text-[11px] font-semibold flex items-center gap-1.5 cursor-pointer transition ${
               verifiedOnly
                 ? 'bg-emerald-400 text-black font-bold shadow-sm'
                 : 'liquid-pill text-emerald-200 hover:text-white'
@@ -463,7 +463,7 @@ export const CinemaDownloadPanel: React.FC<CinemaDownloadPanelProps> = ({
                 </div>
 
                 {/* Action Buttons */}
-                <div className="flex items-center gap-1.5 shrink-0">
+                <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                   {hasMagnet && release.magnetUrl && (
                     <a
                       href={release.magnetUrl}
@@ -480,7 +480,7 @@ export const CinemaDownloadPanel: React.FC<CinemaDownloadPanelProps> = ({
                           item: cinema,
                         });
                       }}
-                      className="bg-white text-black hover:bg-white/90 text-[11px] font-bold px-3 py-1.5 rounded-full inline-flex items-center gap-1.5 transition active:scale-95"
+                      className="bg-white text-black hover:bg-white/90 text-[11px] font-bold min-h-[38px] sm:min-h-0 px-3 py-1.5 rounded-full inline-flex items-center gap-1.5 transition active:scale-95"
                     >
                       <Magnet className="w-3.5 h-3.5" />
                       Magnet
@@ -491,7 +491,7 @@ export const CinemaDownloadPanel: React.FC<CinemaDownloadPanelProps> = ({
                     <button
                       type="button"
                       onClick={() => void handleCopyMagnet(release)}
-                      className="liquid-pill text-[11px] font-semibold px-3 py-1.5 text-white/90 hover:text-white inline-flex items-center gap-1.5 cursor-pointer transition"
+                      className="liquid-pill text-[11px] font-semibold min-h-[38px] sm:min-h-0 px-3 py-1.5 text-white/90 hover:text-white inline-flex items-center gap-1.5 cursor-pointer transition"
                     >
                       {isCopied ? (
                         <>
@@ -512,7 +512,7 @@ export const CinemaDownloadPanel: React.FC<CinemaDownloadPanelProps> = ({
                       type="button"
                       disabled={isDownloading}
                       onClick={() => void handleTorrentFileDownload(release)}
-                      className="liquid-pill text-[11px] font-semibold px-3 py-1.5 text-white/90 hover:text-white inline-flex items-center gap-1.5 cursor-pointer transition disabled:opacity-50"
+                      className="liquid-pill text-[11px] font-semibold min-h-[38px] sm:min-h-0 px-3 py-1.5 text-white/90 hover:text-white inline-flex items-center gap-1.5 cursor-pointer transition disabled:opacity-50"
                     >
                       {isDownloading ? (
                         <Loader2 className="w-3.5 h-3.5 animate-spin" />

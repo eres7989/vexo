@@ -115,7 +115,7 @@ export const WatchHeroBillboard: React.FC<WatchHeroBillboardProps> = ({
       />
 
       {/* Foreground Showcase Stack */}
-      <div className="relative z-10 w-full px-4 sm:px-6 lg:px-10 xl:px-12 2xl:px-16 pb-10 md:pb-14 pt-28 md:pt-36 flex flex-col md:flex-row md:items-end justify-between gap-6">
+      <div className="relative z-10 w-full px-4 sm:px-6 lg:px-10 xl:px-12 2xl:px-16 pb-10 md:pb-14 pt-[max(24px,env(safe-area-inset-top))] md:pt-36 flex flex-col md:flex-row md:items-end justify-between gap-6">
         {/* Bottom-Left Showcase Typography & CTA Stack */}
         <div className="max-w-2xl space-y-3.5">
           {showLogo ? (
@@ -124,7 +124,7 @@ export const WatchHeroBillboard: React.FC<WatchHeroBillboardProps> = ({
               src={active.logo}
               alt={active.title}
               onError={() => setBrokenLogos((prev) => ({ ...prev, [active.id]: true }))}
-              className="max-h-[96px] md:max-h-[120px] max-w-[340px] md:max-w-[440px] object-contain object-left drop-shadow-[0_10px_28px_rgba(0,0,0,0.75)]"
+              className="max-h-[96px] md:max-h-[120px] max-w-[min(340px,100%)] md:max-w-[440px] w-auto object-contain object-left drop-shadow-[0_10px_28px_rgba(0,0,0,0.75)]"
             />
           ) : (
             <h1 className="text-4xl sm:text-5xl lg:text-6xl font-black uppercase tracking-tight leading-[0.95] text-white drop-shadow-2xl">
@@ -185,7 +185,7 @@ export const WatchHeroBillboard: React.FC<WatchHeroBillboardProps> = ({
               onClick={() => onToggleFavorite(active)}
               aria-label={isSaved ? `Remove ${active.title} from saved` : `Save ${active.title}`}
               aria-pressed={isSaved}
-              className="liquid-pill w-10 h-10 inline-flex items-center justify-center text-white cursor-pointer"
+              className="liquid-pill w-11 h-11 inline-flex items-center justify-center text-white cursor-pointer"
             >
               <Bookmark className={`w-4 h-4 transition ${isSaved ? 'fill-white text-white' : 'text-white/90'}`} />
             </button>
@@ -204,7 +204,7 @@ export const WatchHeroBillboard: React.FC<WatchHeroBillboardProps> = ({
                     aria-pressed={isCurrent}
                     aria-label={`Slide ${labelNum}: ${slide.title}`}
                     onClick={() => handleSelectSlide(idx)}
-                    className={`px-2.5 py-1 rounded-full text-[11px] font-bold tracking-wider transition cursor-pointer ${
+                    className={`min-h-[34px] px-3 sm:min-h-0 sm:px-2.5 sm:py-1 rounded-full text-[11px] font-bold tracking-wider transition cursor-pointer ${
                       isCurrent
                         ? 'bg-white text-black shadow-md'
                         : 'liquid-pill text-white/70 hover:text-white'

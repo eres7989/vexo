@@ -138,7 +138,7 @@ export const MusicStudioLeftRail: React.FC<MusicStudioLeftRailProps> = ({
   return (
     <aside
       aria-label="Music studio navigation"
-      className="liquid-glass-strong rounded-[24px] p-3.5 flex flex-col gap-3.5 max-h-[calc(100vh-11.5rem)] overflow-y-auto no-scrollbar"
+      className="liquid-glass-strong rounded-[24px] p-3.5 flex flex-col gap-3.5 max-h-[calc(100dvh-11.5rem)] overflow-y-auto no-scrollbar"
     >
       {/* MENU Section */}
       <div className="space-y-1.5">
@@ -358,7 +358,7 @@ export const MusicStudioRightRail: React.FC<MusicStudioRightRailProps> = ({
   return (
     <aside
       aria-label="Top songs and related artists"
-      className="space-y-3.5 min-w-0 max-h-[calc(100vh-11.5rem)] overflow-y-auto no-scrollbar"
+      className="space-y-3.5 min-w-0 max-h-[calc(100dvh-11.5rem)] overflow-y-auto no-scrollbar"
     >
       {/* Top Song Panel */}
       <section className="liquid-glass-strong rounded-[24px] p-3.5 space-y-2.5">

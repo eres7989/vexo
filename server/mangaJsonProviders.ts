@@ -1,6 +1,7 @@
 import { load } from 'cheerio';
 import type { MangaChapter, MangaItem } from '../src/types/media.js';
 import type { MangaDetailResult, MangaPagesResult } from './manga.js';
+import { stripProviderBranding } from './mangaProviders.js';
 
 export const ASURA_SITE_ORIGIN = 'https://asurascans.com';
 export const ASURA_API_ORIGIN = 'https://api.asurascans.com';
@@ -13,12 +14,6 @@ const STRICT_DIGITS_RE = /^\d{1,12}$/;
 
 const MATURE_TEXT_RE =
   /(?:^|[^a-z0-9+])(adult|mature|smut|erotica|erotic|explicit|hentai|pornhwa|nsfw|ecchi|harem|yaoi|yuri|lewd|steamy|18\+|18-plus|r18|r-18|pervert|milf|incest|ntr|uncensored)(?:$|[^a-z0-9+])/i;
-const PROVIDER_BRANDING_URL_RE =
-  /(?:https?:\/\/)?(?:www\.|api\.|gg\.)?(?:asurascans|asuracomic|asuratoons|vortexscans|mangapill|weebcentral|mangakatana|webtoonclub|mangadex)\.[a-z0-9.-]+(?:\/\S*)?/gi;
-const PROVIDER_BRANDING_NAME_RE =
-  /\b(?:asura\s*scans?|asurascans|asura\s*comics?|asuracomics?|asuratoons|vortex\s*scans?|vortexscans|vortex\s*comics?|mangapill|weeb\s*central|mangakatana|webtoon\s*club|mangadex)\b/gi;
-const PROVIDER_RESIDUAL_RE =
-  /\b(?:asurascans|asuracomic|asuratoons|vortexscans|mangapill|weebcentral|weeb central|mangakatana|webtoonclub|webtoon club|mangadex)\b/i;
 
 export interface MangaJsonProviderDeps {
   fetchUpstreamJson: <T>(
@@ -40,6 +35,9 @@ interface AsuraLatestChapterEntity {
   id?: number;
   number?: number | string;
   slug?: string;
+  title?: string;
+  published_at?: string;
+  created_at?: string;
   is_premium?: boolean;
   is_locked?: boolean;
 }
@@ -53,6 +51,9 @@ interface AsuraSeriesEntity {
   banner?: string;
   status?: string;
   type?: string;
+  rating?: number;
+  last_chapter_at?: string;
+  updated_at?: string;
   genres?: AsuraGenreEntity[];
   latest_chapters?: AsuraLatestChapterEntity[];
 }
@@ -62,6 +63,8 @@ interface AsuraChapterEntity {
   number?: number | string;
   slug?: string;
   title?: string;
+  published_at?: string;
+  created_at?: string;
   is_premium?: boolean;
   is_locked?: boolean;
 }
@@ -80,6 +83,7 @@ interface VortexChapterSummary {
   number?: number | string;
   title?: string;
   slug?: string;
+  createdAt?: string;
   price?: number | string | null;
   isLocked?: boolean;
   isPermanentlyLocked?: boolean;
@@ -99,6 +103,7 @@ interface VortexPostEntity {
   seriesType?: string;
   seriesStatus?: string;
   contentRating?: string;
+  averageRating?: number;
   genres?: VortexGenreEntity[];
   chapters?: VortexChapterSummary[];
 }
@@ -178,6 +183,28 @@ function unwrapVortexImageUrl(rawUrl: string | undefined): string {
   }
 }
 
+function normalizeRating(raw: unknown): number | undefined {
+  const num =
+    typeof raw === 'number'
+      ? raw
+      : typeof raw === 'string' && raw.trim() !== ''
+      ? Number(raw)
+      : Number.NaN;
+  if (!Number.isFinite(num) || num <= 0 || num > 10) return undefined;
+  const rounded = Math.round(num * 10) / 10;
+  return rounded > 0 && rounded <= 10 ? rounded : undefined;
+}
+
+function normalizeIsoTimestamp(raw: string | undefined): string | undefined {
+  const trimmed = (raw || '').trim();
+  if (!trimmed) return undefined;
+  const ms = Date.parse(trimmed);
+  if (!Number.isFinite(ms)) return undefined;
+  const date = new Date(ms);
+  if (date.getUTCFullYear() < 2000) return undefined;
+  return date.toISOString();
+}
+
 function formatStatusLabel(rawStatus: string | undefined): string | undefined {
   const clean = (rawStatus || '').trim().toLowerCase();
   if (!clean) return undefined;
@@ -212,21 +239,42 @@ export function createMangaJsonProviders(deps: MangaJsonProviderDeps) {
     if (!val) return '';
     // Insert spaces at block boundaries before extracting text so adjacent <p> blocks don't run together.
     const spaced = val.replace(/<\/(p|div|li|h[1-6])>/gi, '</$1> ').replace(/<br\s*\/?>/gi, ' ');
-    return cleanText(load(spaced).text())
-      .replace(PROVIDER_BRANDING_URL_RE, '')
-      .replace(PROVIDER_BRANDING_NAME_RE, '')
-      .replace(/\s{2,}/g, ' ')
-      .replace(/\s+([.,!?;:])/g, '$1')
-      .trim();
+    return stripProviderBranding(load(spaced).text());
   }
 
   function sanitizeMangaDescription(rawHtml: string | undefined, title: string): string {
-    const fallback = `Read ${title} chapters online in HD.`;
     const cleaned = htmlToCleanText(rawHtml);
-    if (!cleaned || PROVIDER_RESIDUAL_RE.test(cleaned)) {
-      return fallback;
-    }
-    return cleaned;
+    return cleaned || `Read ${title} chapters online in HD.`;
+  }
+
+  function buildChapterEntry(
+    id: string,
+    rawNumber: number | string | undefined,
+    rawTitle: string | undefined,
+    fallbackIndex: number,
+    publishedAt?: string
+  ): MangaChapter {
+    const parsedNum =
+      rawNumber !== undefined && rawNumber !== null && String(rawNumber).trim() !== ''
+        ? Number(rawNumber)
+        : Number.NaN;
+    const number = Number.isFinite(parsedNum) ? parsedNum : fallbackIndex + 1;
+    const customTitle = stripProviderBranding(rawTitle);
+    const chapterLabel = Number.isFinite(parsedNum)
+      ? `Chapter ${parsedNum}`
+      : customTitle || `Chapter ${fallbackIndex + 1}`;
+    const title =
+      customTitle && customTitle.toLowerCase() !== chapterLabel.toLowerCase()
+        ? `${chapterLabel}: ${customTitle}`
+        : chapterLabel;
+
+    return {
+      id,
+      title,
+      number,
+      chapterLabel,
+      ...(publishedAt ? { publishedAt } : {}),
+    };
   }
 
   function hasMatureContent(
@@ -304,7 +352,7 @@ export function createMangaJsonProviders(deps: MangaJsonProviderDeps) {
 
   // ---------------- AsuraScans ----------------
 
-  async function searchAsura(query: string, genre = ''): Promise<MangaItem[]> {
+  async function searchAsura(query: string, genre = '', sort = ''): Promise<MangaItem[]> {
     const q = cleanText(query);
     const g = cleanText(genre);
     if (g && (isMatureGenre(g) || MATURE_TEXT_RE.test(g))) return [];
@@ -314,6 +362,9 @@ export function createMangaJsonProviders(deps: MangaJsonProviderDeps) {
     if (g) {
       const genreSlug = normalizeAsuraGenreSlug(g);
       if (genreSlug) params.set('genre', genreSlug);
+    }
+    if (sort === 'latest' && !q && !g) {
+      params.set('order', 'latest');
     }
 
     const res = await fetchUpstreamJson<{ data?: AsuraSeriesEntity[] }>(
@@ -328,7 +379,7 @@ export function createMangaJsonProviders(deps: MangaJsonProviderDeps) {
 
     for (const item of list) {
       const slug = (item.slug || '').trim();
-      const title = cleanText(item.title || '');
+      const title = stripProviderBranding(item.title);
       if (!slug || !title || !isSafeSlug(slug)) continue;
 
       const genres = (item.genres || [])
@@ -342,25 +393,53 @@ export function createMangaJsonProviders(deps: MangaJsonProviderDeps) {
 
       const description = sanitizeMangaDescription(item.description, title);
 
-      const firstChap = Array.isArray(item.latest_chapters)
-        ? item.latest_chapters.find((c) => c.is_premium !== true && c.is_locked !== true)
-        : undefined;
-      const chapNum = firstChap?.number;
-      const latestChapLabel =
-        chapNum !== undefined && chapNum !== null && String(chapNum).trim() !== ''
-          ? `Ch. ${chapNum}`
-          : '';
+      const seenChapSlugs = new Set<string>();
+      const recentSortable: Array<{ ch: MangaChapter; orderIdx: number }> = [];
+      const rawLatest = Array.isArray(item.latest_chapters) ? item.latest_chapters : [];
+      rawLatest.forEach((chap, idx) => {
+        if (chap.is_premium === true || chap.is_locked === true) return;
+        const chapSlug = (chap.slug || '').trim();
+        if (!isSafeSlug(chapSlug) || seenChapSlugs.has(chapSlug)) return;
+        const rawChapTitle = cleanText(chap.title || '');
+        if (rawChapTitle && hasMatureContent([], rawChapTitle)) return;
+        seenChapSlugs.add(chapSlug);
+
+        const publishedAt = normalizeIsoTimestamp(chap.published_at || chap.created_at);
+        recentSortable.push({
+          ch: buildChapterEntry(
+            `aschap-${slug}--${chapSlug}`,
+            chap.number,
+            rawChapTitle,
+            idx,
+            publishedAt
+          ),
+          orderIdx: idx,
+        });
+      });
+
+      recentSortable.sort((a, b) =>
+        b.ch.number !== a.ch.number ? b.ch.number - a.ch.number : a.orderIdx - b.orderIdx
+      );
+      const recentChapters = recentSortable.slice(0, 3).map((entry) => entry.ch);
+      const latestChapter = recentChapters[0]?.chapterLabel;
+      const rating = normalizeRating(item.rating);
+      const updatedAt =
+        normalizeIsoTimestamp(item.last_chapter_at || item.updated_at) ||
+        recentChapters[0]?.publishedAt;
 
       items.push({
         id: `as-${slug}`,
         title,
-        subtitle: latestChapLabel || 'Manhwa & Manga',
+        subtitle: latestChapter ? `Latest ${latestChapter}` : 'Manhwa & Manga',
         cover,
         banner,
         genres,
         status: formatStatusLabel(item.status),
         description,
-        latestChapter: latestChapLabel || undefined,
+        latestChapter,
+        ...(recentChapters.length > 0 ? { recentChapters } : {}),
+        ...(rating !== undefined ? { rating } : {}),
+        ...(updatedAt ? { updatedAt } : {}),
         source: 'asurascans',
       });
     }
@@ -394,7 +473,7 @@ export function createMangaJsonProviders(deps: MangaJsonProviderDeps) {
     }
 
     const series = seriesRes.data.series;
-    const title = cleanText(series.title || '');
+    const title = stripProviderBranding(series.title);
     const seriesSlug = isSafeSlug((series.slug || '').trim()) ? (series.slug || '').trim() : slug;
     if (!title) return null;
 
@@ -413,29 +492,19 @@ export function createMangaJsonProviders(deps: MangaJsonProviderDeps) {
       if (entry.is_premium === true || entry.is_locked === true) return;
       const chapSlug = (entry.slug || '').trim();
       if (!isSafeSlug(chapSlug) || seenChapSlugs.has(chapSlug)) return;
+      const rawChapTitle = cleanText(entry.title || '');
+      if (rawChapTitle && hasMatureContent([], rawChapTitle)) return;
       seenChapSlugs.add(chapSlug);
 
-      const parsedNum =
-        entry.number !== undefined && entry.number !== null && String(entry.number).trim() !== ''
-          ? Number(entry.number)
-          : Number.NaN;
-      const number = Number.isFinite(parsedNum) ? parsedNum : idx + 1;
-      const customTitle = cleanText(entry.title || '');
-      const chapterLabel = Number.isFinite(parsedNum)
-        ? `Chapter ${parsedNum}`
-        : customTitle || `Chapter ${idx + 1}`;
-      const chapTitle =
-        customTitle && customTitle.toLowerCase() !== chapterLabel.toLowerCase()
-          ? `${chapterLabel}: ${customTitle}`
-          : chapterLabel;
-
+      const publishedAt = normalizeIsoTimestamp(entry.published_at || entry.created_at);
       sortable.push({
-        ch: {
-          id: `aschap-${seriesSlug}--${chapSlug}`,
-          title: chapTitle,
-          number,
-          chapterLabel,
-        },
+        ch: buildChapterEntry(
+          `aschap-${seriesSlug}--${chapSlug}`,
+          entry.number,
+          rawChapTitle,
+          idx,
+          publishedAt
+        ),
         orderIdx: idx,
       });
     });
@@ -450,6 +519,10 @@ export function createMangaJsonProviders(deps: MangaJsonProviderDeps) {
     const description = sanitizeMangaDescription(series.description, title);
     const latestChapter =
       chapters.length > 0 ? chapters[chapters.length - 1].chapterLabel : undefined;
+    const rating = normalizeRating(series.rating);
+    const updatedAt =
+      normalizeIsoTimestamp(series.last_chapter_at || series.updated_at) ||
+      chapters[chapters.length - 1]?.publishedAt;
 
     const manga: MangaItem = {
       id: `as-${seriesSlug}`,
@@ -461,6 +534,8 @@ export function createMangaJsonProviders(deps: MangaJsonProviderDeps) {
       status: formatStatusLabel(series.status),
       description,
       latestChapter,
+      ...(rating !== undefined ? { rating } : {}),
+      ...(updatedAt ? { updatedAt } : {}),
       source: 'asurascans',
       chapters,
     };
@@ -508,7 +583,7 @@ export function createMangaJsonProviders(deps: MangaJsonProviderDeps) {
     }
 
     const chNum = payload.chapter.number;
-    const chTitle = cleanText(payload.chapter.title || '');
+    const chTitle = stripProviderBranding(payload.chapter.title);
     if (hasMatureContent([], seriesSlug, chTitle)) return null;
 
     const rawPages = Array.isArray(payload.chapter.pages) ? payload.chapter.pages : [];
@@ -534,7 +609,7 @@ export function createMangaJsonProviders(deps: MangaJsonProviderDeps) {
     return true;
   }
 
-  async function searchVortex(query: string, genre = ''): Promise<MangaItem[]> {
+  async function searchVortex(query: string, genre = '', sort = ''): Promise<MangaItem[]> {
     const q = cleanText(query);
     const g = cleanText(genre);
     if (g && (isMatureGenre(g) || MATURE_TEXT_RE.test(g))) return [];
@@ -542,7 +617,7 @@ export function createMangaJsonProviders(deps: MangaJsonProviderDeps) {
     const params = new URLSearchParams({
       page: '1',
       perPage: '24',
-      orderBy: 'views',
+      orderBy: sort === 'latest' ? 'updatedAt' : 'views',
     });
     if (q) params.set('searchTerm', q);
 
@@ -571,7 +646,7 @@ export function createMangaJsonProviders(deps: MangaJsonProviderDeps) {
     for (const post of posts) {
       if (post.isNovel === true || post.seriesType?.toUpperCase() === 'NOVEL') continue;
       const slug = (post.slug || '').trim();
-      const title = cleanText(post.postTitle || '');
+      const title = stripProviderBranding(post.postTitle);
       if (!slug || !title || !isSafeSlug(slug)) continue;
 
       const genres = (post.genres || [])
@@ -600,22 +675,56 @@ export function createMangaJsonProviders(deps: MangaJsonProviderDeps) {
       const description = sanitizeMangaDescription(post.postContent, title);
 
       const freeChapters = (post.chapters || []).filter(isVortexChapterFree);
+      const seenChapIds = new Set<string>();
+      const recentSortable: Array<{ ch: MangaChapter; orderIdx: number }> = [];
+      freeChapters.forEach((entry, idx) => {
+        const chapIdStr = entry.id !== undefined && entry.id !== null ? String(entry.id).trim() : '';
+        if (!STRICT_DIGITS_RE.test(chapIdStr) || seenChapIds.has(chapIdStr)) return;
+        const rawChapTitle = cleanText(entry.title || '');
+        if (rawChapTitle && hasMatureContent([], rawChapTitle)) return;
+        seenChapIds.add(chapIdStr);
+
+        const publishedAt = normalizeIsoTimestamp(entry.createdAt);
+        recentSortable.push({
+          ch: buildChapterEntry(
+            `vxchap-${chapIdStr}`,
+            entry.number,
+            rawChapTitle,
+            idx,
+            publishedAt
+          ),
+          orderIdx: idx,
+        });
+      });
+
+      recentSortable.sort((a, b) =>
+        b.ch.number !== a.ch.number ? b.ch.number - a.ch.number : a.orderIdx - b.orderIdx
+      );
+      const recentChapters = recentSortable.slice(0, 3).map((entry) => entry.ch);
+
       const latestNums = freeChapters
         .map((c) => Number(c.number))
         .filter((n) => Number.isFinite(n));
       const latestNum = latestNums.length > 0 ? Math.max(...latestNums) : Number.NaN;
       const hasLatest = Number.isFinite(latestNum);
+      const latestChapter =
+        recentChapters[0]?.chapterLabel || (hasLatest ? `Ch. ${latestNum}` : undefined);
+      const rating = normalizeRating(post.averageRating);
+      const updatedAt = recentChapters[0]?.publishedAt;
 
       items.push({
         id: `vx-${slug}`,
         title,
-        subtitle: hasLatest ? `Latest Ch. ${latestNum}` : 'Manhwa & Manga',
+        subtitle: latestChapter ? `Latest ${latestChapter}` : 'Manhwa & Manga',
         cover,
         banner,
         genres,
         status: formatStatusLabel(post.seriesStatus),
         description,
-        latestChapter: hasLatest ? `Ch. ${latestNum}` : undefined,
+        latestChapter,
+        ...(recentChapters.length > 0 ? { recentChapters } : {}),
+        ...(rating !== undefined ? { rating } : {}),
+        ...(updatedAt ? { updatedAt } : {}),
         source: 'vortexscans',
       });
     }
@@ -638,7 +747,7 @@ export function createMangaJsonProviders(deps: MangaJsonProviderDeps) {
     if (!post || !post.id) return null;
     if (post.isNovel === true || post.seriesType?.toUpperCase() === 'NOVEL') return null;
 
-    const title = cleanText(post.postTitle || '');
+    const title = stripProviderBranding(post.postTitle);
     const postSlug = isSafeSlug((post.slug || '').trim()) ? (post.slug || '').trim() : slug;
     if (!title) return null;
 
@@ -673,29 +782,19 @@ export function createMangaJsonProviders(deps: MangaJsonProviderDeps) {
       if (!isVortexChapterFree(entry)) return;
       const chapIdStr = entry.id !== undefined && entry.id !== null ? String(entry.id).trim() : '';
       if (!STRICT_DIGITS_RE.test(chapIdStr) || seenChapIds.has(chapIdStr)) return;
+      const rawChapTitle = cleanText(entry.title || '');
+      if (rawChapTitle && hasMatureContent([], rawChapTitle)) return;
       seenChapIds.add(chapIdStr);
 
-      const parsedNum =
-        entry.number !== undefined && entry.number !== null && String(entry.number).trim() !== ''
-          ? Number(entry.number)
-          : Number.NaN;
-      const number = Number.isFinite(parsedNum) ? parsedNum : idx + 1;
-      const customTitle = cleanText(entry.title || '');
-      const chapterLabel = Number.isFinite(parsedNum)
-        ? `Chapter ${parsedNum}`
-        : customTitle || `Chapter ${idx + 1}`;
-      const chapTitle =
-        customTitle && customTitle.toLowerCase() !== chapterLabel.toLowerCase()
-          ? `${chapterLabel}: ${customTitle}`
-          : chapterLabel;
-
+      const publishedAt = normalizeIsoTimestamp(entry.createdAt);
       sortable.push({
-        ch: {
-          id: `vxchap-${chapIdStr}`,
-          title: chapTitle,
-          number,
-          chapterLabel,
-        },
+        ch: buildChapterEntry(
+          `vxchap-${chapIdStr}`,
+          entry.number,
+          rawChapTitle,
+          idx,
+          publishedAt
+        ),
         orderIdx: idx,
       });
     });
@@ -717,6 +816,8 @@ export function createMangaJsonProviders(deps: MangaJsonProviderDeps) {
     const description = sanitizeMangaDescription(post.postContent, title);
     const latestChapter =
       chapters.length > 0 ? chapters[chapters.length - 1].chapterLabel : undefined;
+    const rating = normalizeRating(post.averageRating);
+    const updatedAt = chapters[chapters.length - 1]?.publishedAt;
 
     const manga: MangaItem = {
       id: `vx-${postSlug}`,
@@ -728,6 +829,8 @@ export function createMangaJsonProviders(deps: MangaJsonProviderDeps) {
       status: formatStatusLabel(post.seriesStatus),
       description,
       latestChapter,
+      ...(rating !== undefined ? { rating } : {}),
+      ...(updatedAt ? { updatedAt } : {}),
       source: 'vortexscans',
       chapters,
     };
@@ -768,7 +871,7 @@ export function createMangaJsonProviders(deps: MangaJsonProviderDeps) {
       .filter(Boolean);
 
     const chNum = chapter.number;
-    const chTitle = cleanText(chapter.title || '');
+    const chTitle = stripProviderBranding(chapter.title);
     const title =
       chNum !== undefined && chNum !== null && String(chNum).trim() !== ''
         ? chTitle

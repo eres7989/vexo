@@ -71,7 +71,7 @@ export const DetailViews: React.FC = () => {
   };
 
   const renderTrackRowActions = (track: Track, list: Track[]) => (
-    <div className="flex items-center gap-0.5 shrink-0">
+    <div className="flex items-center gap-1 sm:gap-0.5 shrink-0">
       <button
         type="button"
         onClick={(e) => {
@@ -80,7 +80,7 @@ export const DetailViews: React.FC = () => {
         }}
         aria-label={`Add ${track.title} to playlist`}
         title="Add to playlist"
-        className="p-1.5 rounded-full text-white/55 hover:text-emerald-300 transition cursor-pointer"
+        className="w-9 h-9 sm:w-8 sm:h-8 inline-flex items-center justify-center rounded-full text-white/55 hover:text-emerald-300 transition cursor-pointer"
       >
         <ListPlus className="w-4 h-4" />
       </button>
@@ -93,7 +93,7 @@ export const DetailViews: React.FC = () => {
           }}
           aria-label={`Download ${track.title}`}
           title="Download track"
-          className={`p-1.5 rounded-full transition cursor-pointer ${
+          className={`w-9 h-9 sm:w-8 sm:h-8 inline-flex items-center justify-center rounded-full transition cursor-pointer ${
             downloadedTrackId === track.id
               ? 'text-emerald-400'
               : 'text-white/55 hover:text-white'
@@ -114,7 +114,7 @@ export const DetailViews: React.FC = () => {
         }}
         aria-label={`Play ${track.title}`}
         title="Play track"
-        className="p-1.5 rounded-full text-white/60 hover:text-white transition cursor-pointer"
+        className="w-9 h-9 sm:w-8 sm:h-8 inline-flex items-center justify-center rounded-full text-white/60 hover:text-white transition cursor-pointer"
       >
         <Play className="w-4 h-4" />
       </button>
@@ -141,9 +141,9 @@ export const DetailViews: React.FC = () => {
   if (selectedAlbum) {
     const isAlbumFav = Boolean(selectedAlbum.tracks[0] && favoriteIds.has(selectedAlbum.tracks[0].id));
     return (
-      <div className="fixed inset-0 z-50 overflow-y-auto no-scrollbar bg-[#131210] pb-36 md:pb-28">
+      <div className="fixed inset-0 z-50 overflow-y-auto no-scrollbar bg-[#131210] pb-[max(24px,env(safe-area-inset-bottom))]">
         {/* Top Blurred Hero Backdrop */}
-        <div className="relative min-h-[430px] md:min-h-[380px] flex flex-col justify-between p-4 pt-[max(16px,env(safe-area-inset-top))] md:pt-24">
+        <div className="relative min-h-[430px] md:min-h-[380px] flex flex-col justify-between p-4 pt-[max(16px,env(safe-area-inset-top))] sm:pt-8">
           <MediaImage
             src={selectedAlbum.cover}
             alt=""
@@ -336,9 +336,9 @@ export const DetailViews: React.FC = () => {
   if (selectedArtist) {
     const isStarred = favoriteIds.has(selectedArtist.topTracks[0]?.id || '');
     return (
-      <div className="fixed inset-0 z-50 overflow-y-auto no-scrollbar bg-[#0b0b0f] pb-36 md:pb-28">
+      <div className="fixed inset-0 z-50 overflow-y-auto no-scrollbar bg-[#0b0b0f] pb-[max(24px,env(safe-area-inset-bottom))]">
         {/* Hero Portrait fading into dark background */}
-        <div className="relative min-h-[430px] flex flex-col justify-between p-4 pt-[max(16px,env(safe-area-inset-top))] md:pt-24">
+        <div className="relative min-h-[430px] flex flex-col justify-between p-4 pt-[max(16px,env(safe-area-inset-top))] sm:pt-8">
           <MediaImage
             src={selectedArtist.image}
             alt={selectedArtist.name}

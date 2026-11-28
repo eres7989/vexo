@@ -6,10 +6,11 @@ import {
   Loader2,
   RefreshCw,
   Search,
+  Star,
   X,
 } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
-import type { MangaItem } from '../../types/media';
+import type { MangaChapter, MangaItem } from '../../types/media';
 import { MediaImage } from '../glass/MediaImage';
 
 const DEFAULT_GENRES = [
@@ -70,6 +71,91 @@ function formatChapterBadge(latestChapter?: string): string | null {
   return `Ch. ${raw}`;
 }
 
+function formatChapterLine(label?: string, num?: number): string {
+  const raw = (label || '').trim();
+  if (raw) {
+    if (/^\d+(?:\.\d+)?$/.test(raw)) {
+      return `Chapter ${raw}`;
+    }
+    if (/^(?:ch\.?|chapter)$/i.test(raw)) {
+      return typeof num === 'number' && Number.isFinite(num) && num >= 0 ? `Chapter ${num}` : '';
+    }
+    const chMatch = raw.match(/^(?:ch\.?|chapter)\s*(.+)$/i);
+    if (chMatch && chMatch[1]) {
+      return `Chapter ${chMatch[1].trim()}`;
+    }
+    return raw;
+  }
+  if (typeof num === 'number' && Number.isFinite(num) && num >= 0) {
+    return `Chapter ${num}`;
+  }
+  return '';
+}
+
+const ISO_TIMESTAMP_RE =
+  /^\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?$/i;
+
+function formatRelativeUpdateTime(raw?: string): string {
+  const trimmed = (raw || '').trim();
+  if (!trimmed || trimmed.toLowerCase() === 'invalid date') return '';
+
+  if (!ISO_TIMESTAMP_RE.test(trimmed)) {
+    return trimmed;
+  }
+
+  const parsedMs = Date.parse(trimmed);
+  if (!Number.isFinite(parsedMs)) {
+    return '';
+  }
+
+  const diffMs = Date.now() - parsedMs;
+  if (diffMs < 60_000 && diffMs >= -60_000) {
+    return 'Just now';
+  }
+
+  if (diffMs >= 60_000) {
+    const diffMins = Math.floor(diffMs / 60_000);
+    if (diffMins < 60) return `${diffMins}m ago`;
+
+    const diffHours = Math.floor(diffMs / 3_600_000);
+    if (diffHours < 24) return `${diffHours}h ago`;
+
+    const diffDays = Math.floor(diffMs / 86_400_000);
+    if (diffDays === 1) return '1 day ago';
+    if (diffDays <= 7) return `${diffDays} days ago`;
+  }
+
+  return new Intl.DateTimeFormat('en-US', {
+    month: 'short',
+    day: 'numeric',
+  }).format(new Date(parsedMs));
+}
+
+function getDistinctChapterSubtitle(
+  chapterLine: string,
+  rawTitle?: string,
+  rawLabel?: string
+): string | null {
+  const title = (rawTitle || '').trim();
+  if (!title) return null;
+
+  const lowerTitle = title.toLowerCase();
+  if (
+    lowerTitle === chapterLine.toLowerCase() ||
+    (rawLabel && lowerTitle === rawLabel.trim().toLowerCase()) ||
+    /^\d+(?:\.\d+)?$/.test(title)
+  ) {
+    return null;
+  }
+
+  const stripped = title
+    .replace(/^(?:ch\.?|chapter)\s*\d+(?:\.\d+)?\s*(?:[:\-–—]\s*)?/i, '')
+    .trim();
+  if (!stripped) return null;
+
+  return stripped.length > 48 ? `${stripped.slice(0, 45).trimEnd()}...` : stripped;
+}
+
 function dedupeManga(items: MangaItem[]): MangaItem[] {
   const seen = new Set<string>();
   const result: MangaItem[] = [];
@@ -96,6 +182,14 @@ const MangaPosterCard: React.FC<MangaPosterCardProps> = ({
 }) => {
   const chapterBadge = formatChapterBadge(item.latestChapter);
   const sfwGenres = getCleanSfwGenres(item.genres);
+  const chapterLine =
+    formatChapterLine(
+      item.latestChapter || item.recentChapters?.[0]?.chapterLabel,
+      item.recentChapters?.[0]?.number
+    ) ||
+    sfwGenres[0] ||
+    'Manga Series';
+  const hasRating = typeof item.rating === 'number' && Number.isFinite(item.rating) && item.rating > 0;
 
   if (variant === 'featured') {
     return (
@@ -146,36 +240,32 @@ const MangaPosterCard: React.FC<MangaPosterCardProps> = ({
     <button
       type="button"
       onClick={() => onOpen(item)}
-      className={`relative aspect-[2/3] rounded-[16px] overflow-hidden bg-white/5 border border-white/12 group text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60 ${className}`}
+      className={`w-full group text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60 rounded-[16px] ${className}`}
     >
-      <MediaImage
-        src={item.cover}
-        alt={item.title}
-        className="w-full h-full object-cover object-center group-hover:scale-105 transition duration-500"
-      />
-      <div className="absolute inset-0 bg-gradient-to-t from-black/88 via-black/15 to-transparent opacity-95" />
+      <div className="relative aspect-[2/3] w-full rounded-[16px] overflow-hidden bg-white/5 border border-white/12">
+        <MediaImage
+          src={item.cover}
+          alt={item.title}
+          className="w-full h-full object-cover object-center group-hover:scale-105 transition duration-500"
+        />
+        <div className="absolute inset-0 bg-gradient-to-t from-black/35 via-transparent to-transparent" />
 
-      {chapterBadge && (
-        <span className="absolute top-2 left-2 liquid-pill px-2 py-0.5 text-[10px] font-bold text-white">
-          {chapterBadge}
-        </span>
-      )}
+        {item.status && (
+          <span className="absolute top-2 right-2 bg-black/45 backdrop-blur-md border border-white/15 text-white/95 px-1.5 py-0.5 text-[9px] font-bold rounded-md">
+            {item.status}
+          </span>
+        )}
+      </div>
 
-      {item.status && (
-        <span className="absolute top-2 right-2 bg-white/15 backdrop-blur-md text-white/95 px-1.5 py-0.5 text-[9px] font-bold rounded-md">
-          {item.status}
-        </span>
-      )}
-
-      <div className="absolute inset-x-0 bottom-0 p-2.5">
-        <p className="text-xs sm:text-[13px] font-semibold text-white truncate drop-shadow">
-          {item.title}
-        </p>
-        <p className="text-[10px] text-white/60 truncate">
-          {sfwGenres.length > 0
-            ? sfwGenres.slice(0, 2).join(' • ')
-            : chapterBadge || 'Manga Series'}
-        </p>
+      <div className="pt-2 px-0.5 space-y-0.5">
+        <p className="text-xs sm:text-[13px] font-semibold text-white truncate">{item.title}</p>
+        <p className="text-[11px] font-medium text-white/65 truncate">{chapterLine}</p>
+        {hasRating && (
+          <p className="text-[10px] text-amber-400 font-semibold flex items-center gap-1 tabular-nums">
+            <Star className="w-2.5 h-2.5 fill-amber-400 text-amber-400 shrink-0" aria-hidden="true" />
+            <span>{item.rating!.toFixed(1)}</span>
+          </p>
+        )}
       </div>
     </button>
   );
@@ -211,7 +301,7 @@ const MangaRail: React.FC<MangaRailProps> = ({
       <div className="flex items-center justify-between gap-4">
         <h2 className="text-lg md:text-xl font-bold tracking-tight text-white">{title}</h2>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="hidden sm:flex items-center gap-2 shrink-0">
           <button
             type="button"
             onClick={() => scrollRail(-1)}
@@ -233,11 +323,9 @@ const MangaRail: React.FC<MangaRailProps> = ({
 
       <div
         ref={railRef}
-        className="flex gap-3.5 md:gap-4 overflow-x-auto no-scrollbar scroll-smooth pb-2"
+        className="flex items-start gap-3.5 md:gap-4 overflow-x-auto no-scrollbar scroll-smooth pb-2"
       >
         {visibleItems.map((item, idx) => {
-          const chapterBadge = formatChapterBadge(item.latestChapter);
-
           if (variant === 'mixed' && idx === 0) {
             return (
               <MangaPosterCard
@@ -251,12 +339,16 @@ const MangaRail: React.FC<MangaRailProps> = ({
 
           if (variant === 'top10') {
             const topSfwGenres = getCleanSfwGenres(item.genres);
+            const topChapter = formatChapterLine(
+              item.latestChapter || item.recentChapters?.[0]?.chapterLabel,
+              item.recentChapters?.[0]?.number
+            );
             return (
               <button
                 key={`${title}-${item.id}`}
                 type="button"
                 onClick={() => onSelect(item)}
-                className="relative w-[170px] sm:w-[190px] lg:w-[205px] shrink-0 group cursor-pointer text-left pl-6 sm:pl-7 pb-1 focus-visible:outline-none"
+                className="relative w-[170px] sm:w-[190px] lg:w-[205px] shrink-0 group cursor-pointer text-left pl-6 sm:pl-7 pb-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60 rounded-[16px]"
               >
                 <div className="relative aspect-[2/3] w-full rounded-[16px] overflow-hidden bg-white/5 border border-white/12">
                   <MediaImage
@@ -264,15 +356,18 @@ const MangaRail: React.FC<MangaRailProps> = ({
                     alt={item.title}
                     className="w-full h-full object-cover object-center group-hover:scale-105 transition duration-500"
                   />
-                  <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/20 to-transparent" />
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/95 via-black/40 to-transparent" />
 
-                  <div className="absolute inset-x-0 bottom-0 p-2.5 pl-5">
+                  <div className="absolute inset-x-0 bottom-0 p-2.5 pl-12 sm:pl-14">
                     <p className="text-xs sm:text-[13px] font-bold text-white truncate drop-shadow">
                       {item.title}
                     </p>
-                    <p className="text-[10px] text-white/65 truncate mt-0.5">
-                      {[chapterBadge, topSfwGenres[0]].filter(Boolean).join(' · ') || 'Top Manga'}
+                    <p className="text-[11px] font-medium text-white/80 truncate mt-0.5">
+                      {topChapter || topSfwGenres[0] || 'Top Manga'}
                     </p>
+                    {topChapter && topSfwGenres[0] && (
+                      <p className="text-[10px] text-white/55 truncate">{topSfwGenres[0]}</p>
+                    )}
                   </div>
                 </div>
 
@@ -292,7 +387,7 @@ const MangaRail: React.FC<MangaRailProps> = ({
                 key={`${title}-${item.id}`}
                 item={item}
                 onOpen={onSelect}
-                className="w-[155px] sm:w-[178px] lg:w-[192px] h-[235px] sm:h-[268px] lg:h-[285px] aspect-auto shrink-0"
+                className="w-[155px] sm:w-[178px] lg:w-[192px] shrink-0"
               />
             );
           }
@@ -311,8 +406,132 @@ const MangaRail: React.FC<MangaRailProps> = ({
   );
 };
 
+interface LatestUpdatesSectionProps {
+  items: MangaItem[];
+  onOpen: (item: MangaItem, chapterId?: string) => void;
+}
+
+const LatestUpdatesSection: React.FC<LatestUpdatesSectionProps> = ({ items, onOpen }) => {
+  const visibleItems = items.slice(0, 12);
+  if (visibleItems.length === 0) return null;
+
+  return (
+    <section className="space-y-3.5" aria-label="Latest Updates">
+      <div className="flex items-center justify-between gap-3">
+        <h2 className="text-lg md:text-xl font-bold tracking-tight text-white">Latest Updates</h2>
+        <span className="liquid-pill px-3 py-1 text-xs font-medium text-white/75">
+          Fresh Chapters
+        </span>
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+        {visibleItems.map((item) => {
+          const chapters: MangaChapter[] =
+            Array.isArray(item.recentChapters) && item.recentChapters.length > 0
+              ? item.recentChapters.slice(0, 3)
+              : item.latestChapter && item.latestChapter.trim()
+              ? [
+                  {
+                    id: '',
+                    title: '',
+                    number: Number.NaN,
+                    chapterLabel: item.latestChapter,
+                    publishedAt: item.updatedAt,
+                  },
+                ]
+              : [];
+
+          return (
+            <article
+              key={`latest-${item.id}`}
+              className="liquid-glass rounded-2xl border border-white/10 bg-white/[0.03] hover:bg-white/[0.06] transition-colors p-3 sm:p-3.5 flex gap-3.5 items-start"
+            >
+              <button
+                type="button"
+                onClick={() => onOpen(item)}
+                aria-label={`Open ${item.title}`}
+                className="w-[78px] sm:w-[90px] aspect-[2/3] rounded-xl overflow-hidden bg-white/5 border border-white/10 shrink-0 group cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
+              >
+                <MediaImage
+                  src={item.cover}
+                  alt={item.title}
+                  className="w-full h-full object-cover object-center group-hover:scale-105 transition duration-500"
+                />
+              </button>
+
+              <div className="min-w-0 flex-1 flex flex-col justify-between gap-2">
+                <div className="flex items-center justify-between gap-2 min-w-0">
+                  <button
+                    type="button"
+                    onClick={() => onOpen(item)}
+                    className="text-sm sm:text-[15px] font-bold text-white truncate text-left hover:text-white/85 transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60 rounded"
+                  >
+                    {item.title}
+                  </button>
+                  {item.status && (
+                    <span className="bg-white/10 border border-white/12 text-white/80 px-2 py-0.5 rounded-full text-[10px] font-semibold shrink-0">
+                      {item.status}
+                    </span>
+                  )}
+                </div>
+
+                {chapters.length > 0 ? (
+                  <div className="space-y-1.5">
+                    {chapters.map((ch, idx) => {
+                      const chapterLabel =
+                        formatChapterLine(ch.chapterLabel, ch.number) || 'Latest Chapter';
+                      const subtitle = getDistinctChapterSubtitle(
+                        chapterLabel,
+                        ch.title,
+                        ch.chapterLabel
+                      );
+                      const timeText = formatRelativeUpdateTime(ch.publishedAt);
+
+                      return (
+                        <button
+                          key={`${item.id}-${ch.id || idx}`}
+                          type="button"
+                          onClick={() => onOpen(item, ch.id || undefined)}
+                          className="w-full min-h-[40px] sm:min-h-0 flex items-center justify-between gap-2.5 px-3 sm:px-2.5 py-2 sm:py-1.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.09] border border-white/[0.06] hover:border-white/15 transition text-left cursor-pointer group/ch focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
+                        >
+                          <div className="min-w-0 flex items-baseline gap-1.5">
+                            <span
+                              className={`text-xs font-medium text-white/90 group-hover/ch:text-white truncate ${
+                                subtitle ? 'shrink-0 max-w-[55%]' : ''
+                              }`}
+                            >
+                              {chapterLabel}
+                            </span>
+                            {subtitle && (
+                              <span className="text-[11px] text-white/45 truncate">
+                                · {subtitle}
+                              </span>
+                            )}
+                          </div>
+
+                          {timeText && (
+                            <span className="text-[11px] text-white/45 shrink-0 tabular-nums">
+                              {timeText}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <p className="text-xs text-white/50">Chapters available to read</p>
+                )}
+              </div>
+            </article>
+          );
+        })}
+      </div>
+    </section>
+  );
+};
+
 const MangaGridSkeleton: React.FC<{ count?: number }> = ({ count = 16 }) => (
-  <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-7 xl:grid-cols-8 gap-3">
+  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 lg:grid-cols-7 xl:grid-cols-8 gap-x-3 gap-y-4">
     {Array.from({ length: count }).map((_, idx) => (
       <div key={idx} className="aspect-[2/3] w-full rounded-[16px] bg-white/5 animate-pulse" />
     ))}
@@ -328,6 +547,7 @@ export const MangaHubView: React.FC = () => {
   const [catalogLoading, setCatalogLoading] = useState(false);
   const [catalogError, setCatalogError] = useState<string | null>(null);
   const [catalogRetryTick, setCatalogRetryTick] = useState(0);
+  const [latestCatalog, setLatestCatalog] = useState<MangaItem[]>([]);
 
   // Search & genre filter state
   const [searchInput, setSearchInput] = useState('');
@@ -392,6 +612,34 @@ export const MangaHubView: React.FC = () => {
       controller.abort();
     };
   }, [storeManga.length, catalogRetryTick]);
+
+  // Fetch latest updated titles independently so Latest Updates shows recent chapters
+  useEffect(() => {
+    const controller = new AbortController();
+    let active = true;
+
+    fetch('/api/manga/catalog?sort=latest', { signal: controller.signal })
+      .then(async (res) => {
+        if (!res.ok) throw new Error(`Latest updates request failed (${res.status})`);
+        return (await res.json()) as { items?: MangaItem[] };
+      })
+      .then((data) => {
+        if (!active) return;
+        const items = Array.isArray(data?.items) ? dedupeManga(data.items) : [];
+        if (items.length > 0) {
+          setLatestCatalog(items);
+        }
+      })
+      .catch((err: unknown) => {
+        if (!active || (err instanceof DOMException && err.name === 'AbortError')) return;
+        // Silently fall back to catalog items with recentChapters / latestChapter
+      });
+
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [catalogRetryTick]);
 
   // Debounce search input -> submittedQuery
   useEffect(() => {
@@ -542,6 +790,15 @@ export const MangaHubView: React.FC = () => {
   // Curated rails matching Movies section structure without exposing provider names
   const popularRail = useMemo(() => baseCatalog.slice(0, 18), [baseCatalog]);
   const top10Rail = useMemo(() => baseCatalog.slice(0, 10), [baseCatalog]);
+  const latestUpdatesItems = useMemo(() => {
+    const fallbackItems = baseCatalog.filter(
+      (item) =>
+        (Array.isArray(item.recentChapters) && item.recentChapters.length > 0) ||
+        Boolean(item.latestChapter && item.latestChapter.trim())
+    );
+    const source = latestCatalog.length > 0 ? latestCatalog : fallbackItems;
+    return source.slice(0, 12);
+  }, [latestCatalog, baseCatalog]);
   const actionRail = useMemo(() => {
     const matched = baseCatalog.filter((m) =>
       (m.genres || []).some((g) => /action|adventure|shounen|fantasy/i.test(g))
@@ -639,7 +896,7 @@ export const MangaHubView: React.FC = () => {
           />
 
           {/* Bottom-Left Typography & CTA Stack + Crisp Portrait Key-Art Card when no widescreen banner */}
-          <div className="relative z-10 w-full px-4 sm:px-6 lg:px-10 xl:px-12 2xl:px-16 pb-10 md:pb-14 pt-28 md:pt-36 flex flex-col md:flex-row md:items-end justify-between gap-6">
+          <div className="relative z-10 w-full px-4 sm:px-6 lg:px-10 xl:px-12 2xl:px-16 pb-10 md:pb-14 pt-[max(24px,env(safe-area-inset-top))] md:pt-36 flex flex-col md:flex-row md:items-end justify-between gap-6">
             <div className="max-w-2xl space-y-3.5">
               <h1 className="text-4xl sm:text-5xl lg:text-6xl font-black uppercase tracking-tight leading-[0.95] text-white drop-shadow-2xl line-clamp-2">
                 {activeHero.title}
@@ -711,10 +968,14 @@ export const MangaHubView: React.FC = () => {
                           setHeroPaused(true);
                         }}
                         aria-label={`Show featured manga ${idx + 1}: ${slide.title}`}
-                        className={`h-1.5 rounded-full transition-all duration-300 cursor-pointer ${
-                          isCurrent ? 'w-7 bg-white' : 'w-2.5 bg-white/35 hover:bg-white/65'
-                        }`}
-                      />
+                        className="p-1.5 sm:p-0 inline-flex items-center justify-center cursor-pointer"
+                      >
+                        <span
+                          className={`block h-1.5 rounded-full transition-all duration-300 ${
+                            isCurrent ? 'w-7 bg-white' : 'w-2.5 bg-white/35 hover:bg-white/65'
+                          }`}
+                        />
+                      </button>
                     );
                   })}
                 </div>
@@ -767,7 +1028,7 @@ export const MangaHubView: React.FC = () => {
                 role="tab"
                 aria-selected={isSelected}
                 onClick={() => setSelectedGenre(genre)}
-                className={`px-3.5 py-1.5 rounded-full text-xs whitespace-nowrap cursor-pointer transition shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60 ${
+                className={`min-h-[38px] sm:min-h-0 px-3.5 py-2 sm:py-1.5 rounded-full text-xs whitespace-nowrap cursor-pointer transition shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60 ${
                   isSelected
                     ? 'liquid-active-pill text-white font-semibold'
                     : 'liquid-pill text-white/75 hover:text-white font-medium'
@@ -795,6 +1056,7 @@ export const MangaHubView: React.FC = () => {
             variant="top10"
             onSelect={(selected) => openManga(selected)}
           />
+          <LatestUpdatesSection items={latestUpdatesItems} onOpen={openManga} />
           <MangaRail
             title="Action & Adventure"
             items={actionRail}
@@ -892,7 +1154,7 @@ export const MangaHubView: React.FC = () => {
             </div>
           </div>
         ) : (
-          <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-7 xl:grid-cols-8 gap-3">
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 lg:grid-cols-7 xl:grid-cols-8 gap-x-3 gap-y-4 items-start">
             {filteredItems.map((item) => (
               <MangaPosterCard
                 key={item.id}

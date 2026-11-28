@@ -301,12 +301,12 @@ export const PlaylistModal: React.FC = () => {
           handleClose();
         }
       }}
-      className="fixed inset-0 z-[60] flex items-center justify-center p-3 sm:p-5 bg-black/65 backdrop-blur-xl"
+      className="fixed inset-0 z-[60] flex items-center justify-center px-3 sm:px-5 pt-[max(12px,env(safe-area-inset-top))] pb-[max(12px,env(safe-area-inset-bottom))] bg-black/65 backdrop-blur-xl"
     >
       <div
         ref={dialogRef}
         onClick={(e) => e.stopPropagation()}
-        className={`w-full max-w-[500px] max-h-[88vh] liquid-glass-strong glass-sheen rounded-[28px] overflow-hidden relative flex flex-col shadow-2xl border border-white/15 ${finishClass(
+        className={`w-full max-w-[500px] max-h-[90dvh] liquid-glass-strong glass-sheen rounded-[28px] overflow-hidden relative flex flex-col shadow-2xl border border-white/15 ${finishClass(
           glassFinish
         )}`}
       >
@@ -323,7 +323,7 @@ export const PlaylistModal: React.FC = () => {
         </div>
 
         {/* Header */}
-        <div className="relative z-10 flex items-start justify-between gap-3 px-6 pt-5 pb-4 border-b border-white/10">
+        <div className="relative z-10 flex items-start justify-between gap-3 px-4 sm:px-6 pt-4 sm:pt-5 pb-3.5 sm:pb-4 border-b border-white/10">
           <div>
             <div className="flex items-center gap-2">
               <span className="w-7 h-7 rounded-xl bg-[#10b981]/15 border border-[#10b981]/35 flex items-center justify-center text-[#10b981]">
@@ -343,13 +343,13 @@ export const PlaylistModal: React.FC = () => {
             type="button"
             onClick={handleClose}
             aria-label="Close playlist modal"
-            className="w-9 h-9 rounded-full liquid-pill flex items-center justify-center text-white/80 hover:text-white hover:bg-white/15 transition cursor-pointer shrink-0"
+            className="w-10 h-10 rounded-full liquid-pill flex items-center justify-center text-white/80 hover:text-white hover:bg-white/15 transition cursor-pointer shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="relative z-10 p-6 space-y-5 overflow-y-auto no-scrollbar">
+        <div className="relative z-10 p-4 sm:p-6 space-y-5 overflow-y-auto no-scrollbar">
           {/* Liquid Glass Mode Switch */}
           {!isAddMode ? (
             <div

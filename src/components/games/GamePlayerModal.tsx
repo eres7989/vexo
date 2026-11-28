@@ -256,7 +256,7 @@ const BuiltinArcadeCanvas: React.FC<{ slug: 'neon-pulse' | 'orbit-breaker' | 'cy
             onPointerUp={() => (inputRef.current.up = false)}
             onPointerLeave={() => (inputRef.current.up = false)}
             onPointerCancel={() => (inputRef.current.up = false)}
-            className="liquid-pill py-2.5 text-xs font-bold cursor-pointer touch-none select-none"
+            className="liquid-pill min-h-[44px] py-2.5 text-xs font-bold cursor-pointer touch-none select-none"
           >
             UP
           </button>
@@ -270,7 +270,7 @@ const BuiltinArcadeCanvas: React.FC<{ slug: 'neon-pulse' | 'orbit-breaker' | 'cy
           onPointerUp={() => (inputRef.current.left = false)}
           onPointerLeave={() => (inputRef.current.left = false)}
           onPointerCancel={() => (inputRef.current.left = false)}
-          className="liquid-pill py-3 text-xs font-bold cursor-pointer touch-none select-none"
+          className="liquid-pill min-h-[44px] py-3 text-xs font-bold cursor-pointer touch-none select-none"
         >
           LEFT
         </button>
@@ -281,7 +281,7 @@ const BuiltinArcadeCanvas: React.FC<{ slug: 'neon-pulse' | 'orbit-breaker' | 'cy
             onPointerUp={() => (inputRef.current.down = false)}
             onPointerLeave={() => (inputRef.current.down = false)}
             onPointerCancel={() => (inputRef.current.down = false)}
-            className="liquid-pill py-3 text-xs font-bold cursor-pointer touch-none select-none"
+            className="liquid-pill min-h-[44px] py-3 text-xs font-bold cursor-pointer touch-none select-none"
           >
             DOWN
           </button>
@@ -294,7 +294,7 @@ const BuiltinArcadeCanvas: React.FC<{ slug: 'neon-pulse' | 'orbit-breaker' | 'cy
           onPointerUp={() => (inputRef.current.right = false)}
           onPointerLeave={() => (inputRef.current.right = false)}
           onPointerCancel={() => (inputRef.current.right = false)}
-          className="liquid-pill py-3 text-xs font-bold cursor-pointer touch-none select-none"
+          className="liquid-pill min-h-[44px] py-3 text-xs font-bold cursor-pointer touch-none select-none"
         >
           RIGHT
         </button>
@@ -432,7 +432,7 @@ export const GamePlayerModal: React.FC = () => {
 
   const emulatorSrcDoc =
     activeGame.playMode === 'emulator' && activeGame.romUrl
-      ? `<!doctype html><html><body style="margin:0;background:#000;height:100vh;overflow:hidden;"><div id="game" style="width:100%;height:100%;"></div><script>EJS_player='#game';EJS_core=${safeCoreJson};EJS_gameUrl=${safeRomUrlJson};EJS_pathtodata='https://cdn.emulatorjs.org/stable/data/';</script><script src="https://cdn.emulatorjs.org/stable/data/loader.js"></script></body></html>`
+      ? `<!doctype html><html><body style="margin:0;background:#000;height:100dvh;overflow:hidden;"><div id="game" style="width:100%;height:100%;"></div><script>EJS_player='#game';EJS_core=${safeCoreJson};EJS_gameUrl=${safeRomUrlJson};EJS_pathtodata='https://cdn.emulatorjs.org/stable/data/';</script><script src="https://cdn.emulatorjs.org/stable/data/loader.js"></script></body></html>`
       : '';
 
   return (
@@ -440,7 +440,7 @@ export const GamePlayerModal: React.FC = () => {
       role="dialog"
       aria-modal="true"
       aria-label={activeGame.title}
-      className="fixed inset-0 z-50 bg-[#09090d]/95 backdrop-blur-2xl overflow-y-auto p-4 md:p-6 pt-[max(16px,env(safe-area-inset-top))] pb-24"
+      className="fixed inset-0 z-50 bg-[#09090d]/95 backdrop-blur-2xl overflow-y-auto p-4 md:p-6 pt-[max(16px,env(safe-area-inset-top))] pb-[max(6rem,calc(4rem+env(safe-area-inset-bottom)))]"
     >
       <div className="w-full max-w-none px-0 md:px-6 lg:px-12 xl:px-16 mx-auto space-y-4">
         <div className="flex items-center justify-between gap-2">
@@ -448,7 +448,7 @@ export const GamePlayerModal: React.FC = () => {
             type="button"
             onClick={closeGame}
             aria-label="Close game"
-            className="w-10 h-10 rounded-full liquid-pill flex items-center justify-center cursor-pointer shrink-0"
+            className="w-11 h-11 rounded-full liquid-pill flex items-center justify-center cursor-pointer shrink-0"
           >
             <ArrowLeft className="w-5 h-5" />
           </button>
@@ -461,7 +461,7 @@ export const GamePlayerModal: React.FC = () => {
                   embedIframeRef.current?.requestFullscreen?.()?.catch(() => {});
                 }}
                 aria-label="Fullscreen"
-                className="liquid-pill px-3 py-1.5 text-xs font-semibold flex items-center gap-1.5 cursor-pointer hover:bg-white/20 transition"
+                className="liquid-pill min-h-[38px] sm:min-h-0 px-3 py-1.5 text-xs font-semibold flex items-center gap-1.5 cursor-pointer hover:bg-white/20 transition"
               >
                 <Maximize2 className="w-3.5 h-3.5" />
                 <span className="hidden sm:inline">Fullscreen</span>
@@ -473,7 +473,7 @@ export const GamePlayerModal: React.FC = () => {
                 target="_blank"
                 rel="noopener noreferrer"
                 aria-label={isEmbed ? `Open ${activeGame.title} in new tab` : `Open source for ${activeGame.title}`}
-                className="liquid-pill px-3 py-1.5 text-xs font-semibold flex items-center gap-1.5 hover:bg-white/20 transition"
+                className="liquid-pill min-h-[38px] sm:min-h-0 px-3 py-1.5 text-xs font-semibold flex items-center gap-1.5 hover:bg-white/20 transition"
               >
                 <span>{isEmbed ? 'Open Tab' : 'Open Source'}</span>
                 <ExternalLink className="w-3.5 h-3.5" />
@@ -494,12 +494,12 @@ export const GamePlayerModal: React.FC = () => {
               srcDoc={emulatorSrcDoc}
               sandbox="allow-scripts allow-pointer-lock allow-orientation-lock"
               referrerPolicy="no-referrer"
-              className="w-full aspect-[4/3] max-h-[78vh] rounded-[18px] border-0 bg-black"
+              className="w-full min-h-[52dvh] sm:min-h-0 sm:aspect-[4/3] max-h-[78dvh] rounded-[18px] border-0 bg-black"
               allowFullScreen
             />
           ) : isEmbed ? (
             isResolvingEmbed ? (
-              <div className="liquid-glass glass-sheen relative w-full aspect-[4/3] md:aspect-[16/10] max-h-[78vh] rounded-[20px] flex flex-col items-center justify-center gap-3.5 px-6 text-center">
+              <div className="liquid-glass glass-sheen relative w-full min-h-[52dvh] sm:min-h-0 sm:aspect-[4/3] md:aspect-[16/10] max-h-[78dvh] rounded-[20px] flex flex-col items-center justify-center gap-3.5 px-6 text-center">
                 <div className="w-12 h-12 rounded-full liquid-pill flex items-center justify-center shadow-lg">
                   <Loader2 className="w-6 h-6 animate-spin text-emerald-300" />
                 </div>
@@ -522,7 +522,7 @@ export const GamePlayerModal: React.FC = () => {
                     referrerPolicy="no-referrer"
                     allow="autoplay; fullscreen; gamepad; accelerometer; encrypted-media"
                     allowFullScreen
-                    className="w-full aspect-[4/3] md:aspect-[16/10] max-h-[78vh] rounded-[18px] border-0 bg-black"
+                    className="w-full min-h-[52dvh] sm:min-h-0 sm:aspect-[4/3] md:aspect-[16/10] max-h-[78dvh] rounded-[18px] border-0 bg-black"
                   />
                 </div>
                 {activeGame.description && (

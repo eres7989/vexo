@@ -101,11 +101,45 @@ export const GlassSeekBar: React.FC<{
 }> = ({ styleMode, currentTime, duration, onSeek }) => {
   const safeDuration = Math.max(1, duration || 1);
   const pct = Math.min(100, Math.max(0, (currentTime / safeDuration) * 100));
+  const draggingRef = useRef(false);
+
+  const seekFromClientX = (el: HTMLDivElement, clientX: number) => {
+    const rect = el.getBoundingClientRect();
+    if (rect.width <= 0) return;
+    const ratio = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
+    onSeek(ratio * safeDuration);
+  };
 
   const handleClick = (e: React.MouseEvent<HTMLDivElement>) => {
-    const rect = e.currentTarget.getBoundingClientRect();
-    const ratio = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width));
-    onSeek(ratio * safeDuration);
+    seekFromClientX(e.currentTarget, e.clientX);
+  };
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    draggingRef.current = true;
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore if pointer capture is unsupported
+    }
+    seekFromClientX(e.currentTarget, e.clientX);
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!draggingRef.current) return;
+    seekFromClientX(e.currentTarget, e.clientX);
+  };
+
+  const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!draggingRef.current) return;
+    draggingRef.current = false;
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      // Ignore
+    }
   };
 
   if (styleMode === 'waveform') {
@@ -113,12 +147,16 @@ export const GlassSeekBar: React.FC<{
     return (
       <div
         onClick={handleClick}
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerUp}
+        onPointerCancel={handlePointerUp}
         role="slider"
         aria-label="Seek audio waveform"
         aria-valuenow={Math.round(currentTime)}
         aria-valuemin={0}
         aria-valuemax={Math.round(safeDuration)}
-        className="w-full h-9 flex items-center justify-between gap-[3px] cursor-pointer py-1"
+        className="w-full h-11 min-h-[44px] flex items-center justify-between gap-[3px] cursor-pointer py-2 touch-none select-none"
       >
         {Array.from({ length: waveBars }, (_, i) => {
           const barPct = (i / (waveBars - 1)) * 100;
@@ -142,14 +180,18 @@ export const GlassSeekBar: React.FC<{
     return (
       <div
         onClick={handleClick}
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerUp}
+        onPointerCancel={handlePointerUp}
         role="slider"
         aria-label="Seek glow bar"
         aria-valuenow={Math.round(currentTime)}
         aria-valuemin={0}
         aria-valuemax={Math.round(safeDuration)}
-        className="w-full py-3 cursor-pointer group"
+        className="w-full min-h-[44px] flex items-center py-3 cursor-pointer group touch-none select-none"
       >
-        <div className="relative h-1.5 rounded-full bg-white/22 overflow-visible">
+        <div className="relative w-full h-1.5 rounded-full bg-white/22 overflow-visible">
           <div
             className="h-full rounded-full bg-white shadow-[0_0_16px_rgba(255,255,255,0.9)] transition-[width] duration-100"
             style={{ width: `${pct}%` }}
@@ -167,14 +209,18 @@ export const GlassSeekBar: React.FC<{
   return (
     <div
       onClick={handleClick}
+      onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={handlePointerUp}
+      onPointerCancel={handlePointerUp}
       role="slider"
       aria-label="Seek liquid bar"
       aria-valuenow={Math.round(currentTime)}
       aria-valuemin={0}
       aria-valuemax={Math.round(safeDuration)}
-      className="w-full py-2 cursor-pointer group"
+      className="w-full min-h-[44px] flex items-center py-2 cursor-pointer group touch-none select-none"
     >
-      <div className="relative h-2.5 rounded-full bg-white/20 backdrop-blur-md border border-white/20 overflow-hidden shadow-inner">
+      <div className="relative w-full h-2.5 rounded-full bg-white/20 backdrop-blur-md border border-white/20 overflow-hidden shadow-inner">
         <div
           className="h-full rounded-full bg-gradient-to-r from-white/80 to-white shadow-[0_0_12px_rgba(255,255,255,0.55)] transition-[width] duration-100"
           style={{ width: `${pct}%` }}

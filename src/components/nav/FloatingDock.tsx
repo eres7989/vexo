@@ -43,7 +43,7 @@ const MiniPlayerPill: React.FC<MiniPlayerPillProps> = ({
   onTogglePlay,
   onNext,
 }) => (
-  <div className="pointer-events-auto liquid-chrome glass-sheen rounded-[26px] md:rounded-full px-3 md:px-4 py-2 flex items-center gap-3 transition-transform">
+  <div className="pointer-events-auto liquid-chrome glass-sheen rounded-[26px] md:rounded-full px-3 md:px-4 py-2 flex items-center gap-2 sm:gap-3 transition-transform">
     <button
       type="button"
       onClick={onExpand}
@@ -65,13 +65,15 @@ const MiniPlayerPill: React.FC<MiniPlayerPillProps> = ({
       </div>
     </button>
 
-    <LiveMiniWaveform isPlaying={isPlaying} />
+    <div className="hidden sm:flex items-center shrink-0">
+      <LiveMiniWaveform isPlaying={isPlaying} />
+    </div>
 
     <button
       type="button"
       aria-label={isPlaying ? 'Pause' : 'Play'}
       onClick={onTogglePlay}
-      className="w-9 h-9 rounded-full flex items-center justify-center hover:bg-white/15 transition cursor-pointer text-white shrink-0"
+      className="w-11 h-11 md:w-9 md:h-9 rounded-full flex items-center justify-center hover:bg-white/15 transition cursor-pointer text-white shrink-0"
     >
       {isPlaying ? <Pause className="w-5 h-5 fill-current" /> : <Play className="w-5 h-5 fill-current ml-0.5" />}
     </button>
@@ -80,7 +82,7 @@ const MiniPlayerPill: React.FC<MiniPlayerPillProps> = ({
       type="button"
       aria-label="Next track"
       onClick={onNext}
-      className="w-9 h-9 rounded-full flex items-center justify-center hover:bg-white/15 transition cursor-pointer text-white/85 shrink-0"
+      className="w-11 h-11 md:w-9 md:h-9 rounded-full flex items-center justify-center hover:bg-white/15 transition cursor-pointer text-white/85 shrink-0"
     >
       <SkipForward className="w-4 h-4 fill-current" />
     </button>
@@ -380,7 +382,7 @@ export const FloatingDock: React.FC = () => {
       )}
 
       {/* Mobile Bottom Floating Stack (< md) */}
-      <div className="fixed bottom-0 left-0 right-0 z-40 md:hidden pointer-events-none pb-[max(14px,env(safe-area-inset-bottom))] px-3 sm:px-5">
+      <div className="fixed bottom-0 left-0 right-0 z-40 md:hidden pointer-events-none pb-[max(14px,env(safe-area-inset-bottom))] px-2.5 sm:px-5">
         <div className="max-w-[500px] mx-auto flex flex-col gap-2.5">
           {currentTrack && (
             <MiniPlayerPill
@@ -393,7 +395,7 @@ export const FloatingDock: React.FC = () => {
           )}
 
           {/* BeatWave Floating Pill Tab Bar + Detached Circular Search & Settings Buttons */}
-          <div className="flex items-center gap-2 pointer-events-auto">
+          <div className="flex items-center gap-1.5 sm:gap-2 pointer-events-auto">
             <nav
               aria-label="Mobile primary navigation"
               className="flex-1 min-w-0 liquid-chrome glass-sheen rounded-full p-1 flex items-center justify-between"
@@ -407,7 +409,7 @@ export const FloatingDock: React.FC = () => {
                     type="button"
                     aria-current={active ? 'page' : undefined}
                     onClick={() => setTab(item.id)}
-                    className={`flex-1 min-w-0 py-2 px-0.5 rounded-full flex flex-col items-center justify-center gap-0.5 transition-all duration-150 cursor-pointer [text-shadow:0_1px_2px_rgba(0,0,0,0.45)] ${
+                    className={`flex-1 min-w-0 min-h-[44px] py-1.5 px-0.5 rounded-full flex flex-col items-center justify-center gap-0.5 transition-all duration-150 cursor-pointer [text-shadow:0_1px_2px_rgba(0,0,0,0.45)] ${
                       active
                         ? 'liquid-active-pill text-white'
                         : 'text-white/75 hover:text-white border border-transparent'
@@ -425,7 +427,7 @@ export const FloatingDock: React.FC = () => {
               type="button"
               aria-label="Global Search"
               onClick={() => setSearchOpen(true)}
-              className="w-12 h-12 shrink-0 rounded-full liquid-chrome glass-sheen flex items-center justify-center text-white hover:scale-105 active:scale-95 transition-transform cursor-pointer"
+              className="w-11 h-11 sm:w-12 sm:h-12 shrink-0 rounded-full liquid-chrome glass-sheen flex items-center justify-center text-white hover:scale-105 active:scale-95 transition-transform cursor-pointer"
             >
               <Search className="w-[18px] h-[18px]" />
             </button>
@@ -433,7 +435,7 @@ export const FloatingDock: React.FC = () => {
             {/* Detached Circular Profile Glass Button */}
             <ProfileMenu
               direction="up"
-              buttonClassName="w-12 h-12 shrink-0 rounded-full liquid-chrome glass-sheen flex items-center justify-center text-white hover:scale-105 active:scale-95 transition-transform cursor-pointer"
+              buttonClassName="w-11 h-11 sm:w-12 sm:h-12 shrink-0 rounded-full liquid-chrome glass-sheen flex items-center justify-center text-white hover:scale-105 active:scale-95 transition-transform cursor-pointer"
               iconClassName="w-[18px] h-[18px]"
               activeTab={activeTab}
               profileName={profileName}

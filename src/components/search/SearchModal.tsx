@@ -956,7 +956,7 @@ export const SearchModal: React.FC = () => {
           </div>
         </button>
 
-        <div className="flex items-center gap-1 shrink-0">
+        <div className="flex items-center gap-1.5 sm:gap-1 shrink-0">
           <button
             type="button"
             onClick={(e) => {
@@ -965,9 +965,9 @@ export const SearchModal: React.FC = () => {
             }}
             aria-label={`Add ${t.title} to playlist`}
             title="Add to playlist"
-            className="w-8 h-8 rounded-full liquid-pill flex items-center justify-center text-white/80 hover:text-white cursor-pointer transition"
+            className="w-10 h-10 sm:w-8 sm:h-8 rounded-full liquid-pill flex items-center justify-center text-white/80 hover:text-white cursor-pointer transition"
           >
-            <ListPlus className="w-3.5 h-3.5" />
+            <ListPlus className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
           </button>
           {canDownload && (
             <button
@@ -978,12 +978,12 @@ export const SearchModal: React.FC = () => {
               }}
               aria-label={`Download ${t.title}`}
               title="Download track"
-              className="w-8 h-8 rounded-full liquid-pill flex items-center justify-center text-white/80 hover:text-white cursor-pointer transition"
+              className="w-10 h-10 sm:w-8 sm:h-8 rounded-full liquid-pill flex items-center justify-center text-white/80 hover:text-white cursor-pointer transition"
             >
               {isDownloaded ? (
-                <Check className="w-3.5 h-3.5 text-emerald-300" />
+                <Check className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-emerald-300" />
               ) : (
-                <Download className="w-3.5 h-3.5" />
+                <Download className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
               )}
             </button>
           )}
@@ -1157,9 +1157,9 @@ export const SearchModal: React.FC = () => {
       onClick={(e) => {
         if (e.target === e.currentTarget) setSearchOpen(false);
       }}
-      className="fixed inset-0 z-50 bg-black/75 backdrop-blur-2xl overflow-y-auto px-4 sm:px-6 lg:px-10 pt-[max(20px,env(safe-area-inset-top))] md:pt-12 pb-24"
+      className="fixed inset-0 z-50 bg-black/75 backdrop-blur-2xl overflow-y-auto px-2 sm:px-4 md:px-6 lg:px-10 pt-[max(20px,env(safe-area-inset-top))] md:pt-12 pb-[max(6rem,calc(4rem+env(safe-area-inset-bottom)))]"
     >
-      <div className="w-full max-w-none px-2 sm:px-4 lg:px-10 xl:px-16 mx-auto space-y-5">
+      <div className="w-full max-w-none px-1 sm:px-2 md:px-4 lg:px-10 xl:px-16 mx-auto space-y-5">
         {/* Top Context Badge + Quick Hub Switcher */}
         <div className="flex flex-wrap items-center justify-between gap-2.5">
           <div className="flex flex-wrap items-center gap-2">
@@ -1174,7 +1174,7 @@ export const SearchModal: React.FC = () => {
                 handleContextSwitch(searchContext === 'all' ? activeTab : 'all')
               }
               aria-pressed={searchContext === 'all'}
-              className={`px-3 py-1.5 rounded-full text-xs font-semibold cursor-pointer transition ${
+              className={`min-h-[38px] sm:min-h-0 px-3.5 sm:px-3 py-1.5 rounded-full text-xs font-semibold cursor-pointer transition ${
                 searchContext === 'all'
                   ? 'liquid-active-pill text-white'
                   : 'liquid-pill text-white/80 hover:text-white'
@@ -1193,7 +1193,7 @@ export const SearchModal: React.FC = () => {
                 type="button"
                 onClick={() => handleContextSwitch(ctx)}
                 aria-pressed={searchContext === ctx}
-                className={`px-3 py-1 rounded-full text-[11px] font-semibold shrink-0 cursor-pointer transition ${
+                className={`min-h-[38px] sm:min-h-0 px-3.5 sm:px-3 py-1.5 sm:py-1 rounded-full text-[11px] font-semibold shrink-0 cursor-pointer transition ${
                   searchContext === ctx
                     ? 'liquid-active-pill text-white'
                     : 'liquid-pill text-white/70 hover:text-white'
@@ -1206,8 +1206,8 @@ export const SearchModal: React.FC = () => {
         </div>
 
         {/* Liquid Chrome Search Capsule */}
-        <form onSubmit={handleSubmit} className="flex items-center gap-3">
-          <div className="flex-1 min-w-0 liquid-chrome glass-sheen rounded-full px-5 py-3.5 flex items-center gap-3">
+        <form onSubmit={handleSubmit} className="flex items-center gap-2.5 sm:gap-3">
+          <div className="flex-1 min-w-0 liquid-chrome glass-sheen rounded-full px-4 sm:px-5 py-3 sm:py-3.5 flex items-center gap-3">
             <Search className="w-4 h-4 text-white/70 shrink-0 relative z-10" />
             <input
               ref={inputRef}
@@ -1225,7 +1225,7 @@ export const SearchModal: React.FC = () => {
                 type="button"
                 onClick={handleClearQuery}
                 aria-label="Clear search query"
-                className="w-7 h-7 rounded-full hover:bg-white/15 flex items-center justify-center text-white/70 hover:text-white transition cursor-pointer shrink-0 relative z-10"
+                className="w-9 h-9 sm:w-7 sm:h-7 rounded-full hover:bg-white/15 flex items-center justify-center text-white/70 hover:text-white transition cursor-pointer shrink-0 relative z-10"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
@@ -1284,7 +1284,7 @@ export const SearchModal: React.FC = () => {
                       setRemoteTvHits(null);
                     }
                   }}
-                  className={`px-3.5 py-1.5 rounded-full text-xs font-semibold cursor-pointer transition ${
+                  className={`min-h-[38px] sm:min-h-0 px-3.5 py-1.5 rounded-full text-xs font-semibold cursor-pointer transition ${
                     cinemaType === pill.id
                       ? 'liquid-active-pill text-white'
                       : 'liquid-pill text-white/75 hover:text-white'
@@ -1313,7 +1313,7 @@ export const SearchModal: React.FC = () => {
                         void fetchCinema(cinemaType, { genre });
                       }
                     }}
-                    className={`px-3 py-1 rounded-full text-xs font-medium shrink-0 cursor-pointer transition ${
+                    className={`min-h-[38px] sm:min-h-0 px-3.5 sm:px-3 py-1.5 sm:py-1 rounded-full text-xs font-medium shrink-0 cursor-pointer transition ${
                       cinemaGenre === genre
                         ? 'liquid-active-pill text-white'
                         : 'liquid-pill text-white/70 hover:text-white'
@@ -1342,7 +1342,7 @@ export const SearchModal: React.FC = () => {
                   type="button"
                   aria-pressed={animeType === pill.id}
                   onClick={() => setAnimeType(pill.id)}
-                  className={`px-3.5 py-1.5 rounded-full text-xs font-semibold cursor-pointer transition ${
+                  className={`min-h-[38px] sm:min-h-0 px-3.5 py-1.5 rounded-full text-xs font-semibold cursor-pointer transition ${
                     animeType === pill.id
                       ? 'liquid-active-pill text-white'
                       : 'liquid-pill text-white/75 hover:text-white'
@@ -1365,7 +1365,7 @@ export const SearchModal: React.FC = () => {
                     setRemoteAnimeHits(null);
                     setAnimeGenre(genre);
                   }}
-                  className={`px-3 py-1 rounded-full text-xs font-medium shrink-0 cursor-pointer transition ${
+                  className={`min-h-[38px] sm:min-h-0 px-3.5 sm:px-3 py-1.5 sm:py-1 rounded-full text-xs font-medium shrink-0 cursor-pointer transition ${
                     remoteAnimeHits === null && animeGenre === genre
                       ? 'liquid-active-pill text-white'
                       : 'liquid-pill text-white/70 hover:text-white'
@@ -1402,7 +1402,7 @@ export const SearchModal: React.FC = () => {
                       void fetchMusic(query.trim());
                     }
                   }}
-                  className={`px-3.5 py-1.5 rounded-full text-xs font-semibold cursor-pointer transition ${
+                  className={`min-h-[38px] sm:min-h-0 px-3.5 py-1.5 rounded-full text-xs font-semibold cursor-pointer transition ${
                     musicSource === pill.id
                       ? 'liquid-active-pill text-white'
                       : 'liquid-pill text-white/75 hover:text-white'
@@ -1429,7 +1429,7 @@ export const SearchModal: React.FC = () => {
                       void fetchMusic(mood);
                     }
                   }}
-                  className={`px-3 py-1 rounded-full text-xs font-medium shrink-0 cursor-pointer transition ${
+                  className={`min-h-[38px] sm:min-h-0 px-3.5 sm:px-3 py-1.5 sm:py-1 rounded-full text-xs font-medium shrink-0 cursor-pointer transition ${
                     activeMood === mood
                       ? 'liquid-active-pill text-white'
                       : 'liquid-pill text-white/70 hover:text-white'
@@ -1458,7 +1458,7 @@ export const SearchModal: React.FC = () => {
                   type="button"
                   aria-pressed={gameMode === pill.id}
                   onClick={() => setGameMode(pill.id)}
-                  className={`px-3.5 py-1.5 rounded-full text-xs font-semibold cursor-pointer transition ${
+                  className={`min-h-[38px] sm:min-h-0 px-3.5 py-1.5 rounded-full text-xs font-semibold cursor-pointer transition ${
                     gameMode === pill.id
                       ? 'liquid-active-pill text-white'
                       : 'liquid-pill text-white/75 hover:text-white'
@@ -1476,7 +1476,7 @@ export const SearchModal: React.FC = () => {
                   type="button"
                   aria-pressed={gameGenre === genre}
                   onClick={() => setGameGenre(genre)}
-                  className={`px-3 py-1 rounded-full text-xs font-medium shrink-0 cursor-pointer transition ${
+                  className={`min-h-[38px] sm:min-h-0 px-3.5 sm:px-3 py-1.5 sm:py-1 rounded-full text-xs font-medium shrink-0 cursor-pointer transition ${
                     gameGenre === genre
                       ? 'liquid-active-pill text-white'
                       : 'liquid-pill text-white/70 hover:text-white'
@@ -1500,7 +1500,7 @@ export const SearchModal: React.FC = () => {
                   setMangaGenre(genre);
                   void fetchManga(query.trim(), genre);
                 }}
-                className={`px-3 py-1 rounded-full text-xs font-medium shrink-0 cursor-pointer transition ${
+                className={`min-h-[38px] sm:min-h-0 px-3.5 sm:px-3 py-1.5 sm:py-1 rounded-full text-xs font-medium shrink-0 cursor-pointer transition ${
                   mangaGenre === genre
                     ? 'liquid-active-pill text-white'
                     : 'liquid-pill text-white/70 hover:text-white'
@@ -1528,7 +1528,7 @@ export const SearchModal: React.FC = () => {
                 type="button"
                 aria-pressed={libraryScope === pill.id}
                 onClick={() => setLibraryScope(pill.id)}
-                className={`px-3.5 py-1.5 rounded-full text-xs font-semibold cursor-pointer transition ${
+                className={`min-h-[38px] sm:min-h-0 px-3.5 py-1.5 rounded-full text-xs font-semibold cursor-pointer transition ${
                   libraryScope === pill.id
                     ? 'liquid-active-pill text-white'
                     : 'liquid-pill text-white/75 hover:text-white'

@@ -321,13 +321,13 @@ export const NowPlayingModal: React.FC = () => {
       {/* 4 Finishes */}
       <div>
         <p className="text-[11px] text-white/60 mb-1.5">4 Glass Finishes</p>
-        <div className="grid grid-cols-4 gap-1.5">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
           {(['adaptive', 'clear', 'obsidian', 'sand'] as GlassFinish[]).map((f) => (
             <button
               key={f}
               type="button"
               onClick={() => setGlassFinish(f)}
-              className={`py-1.5 rounded-full text-[11px] font-semibold capitalize cursor-pointer transition ${
+              className={`py-2 sm:py-1.5 rounded-full text-[11px] font-semibold capitalize cursor-pointer transition ${
                 glassFinish === f ? 'bg-white text-black' : 'bg-white/10 text-white/80 hover:bg-white/15'
               }`}
             >
@@ -346,7 +346,7 @@ export const NowPlayingModal: React.FC = () => {
               key={s}
               type="button"
               onClick={() => setSeekBarStyle(s)}
-              className={`py-1.5 rounded-full text-[11px] font-semibold capitalize cursor-pointer transition ${
+              className={`py-2 sm:py-1.5 rounded-full text-[11px] font-semibold capitalize cursor-pointer transition ${
                 seekBarStyle === s ? 'bg-white text-black' : 'bg-white/10 text-white/80 hover:bg-white/15'
               }`}
             >
@@ -365,7 +365,7 @@ export const NowPlayingModal: React.FC = () => {
               key={v}
               type="button"
               onClick={() => setVisualizerStyle(v)}
-              className={`py-1.5 rounded-full text-[11px] font-semibold capitalize cursor-pointer transition ${
+              className={`py-2 sm:py-1.5 rounded-full text-[11px] font-semibold capitalize cursor-pointer transition ${
                 visualizerStyle === v ? 'bg-white text-black' : 'bg-white/10 text-white/80 hover:bg-white/15'
               }`}
             >
@@ -378,7 +378,7 @@ export const NowPlayingModal: React.FC = () => {
       {/* Lyric Style (Verci) */}
       <div>
         <p className="text-[11px] text-white/60 mb-1.5">Lyric Style (Verci)</p>
-        <div className="grid grid-cols-4 gap-1.5">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
           {(['kinetic', 'neon', 'typewriter', 'classic'] as LyricStyle[]).map((ls) => (
             <button
               key={ls}
@@ -387,7 +387,7 @@ export const NowPlayingModal: React.FC = () => {
                 setLyricStyle(ls);
                 setLyricsMode(true);
               }}
-              className={`py-1.5 rounded-full text-[11px] font-semibold capitalize cursor-pointer transition ${
+              className={`py-2 sm:py-1.5 rounded-full text-[11px] font-semibold capitalize cursor-pointer transition ${
                 lyricStyle === ls ? 'bg-white text-black' : 'bg-white/10 text-white/80 hover:bg-white/15'
               }`}
             >
@@ -529,7 +529,7 @@ export const NowPlayingModal: React.FC = () => {
             aria-pressed={active}
             onClick={() => setStageVisualMode(m.id)}
             className={`${
-              compactMode ? 'px-2.5 py-1 text-[10px]' : 'px-3 py-1 text-[11px]'
+              compactMode ? 'px-3 py-1.5 min-h-[34px] text-[11px]' : 'px-3 py-1 text-[11px]'
             } rounded-full font-semibold flex items-center gap-1.5 transition cursor-pointer ${
               active ? 'bg-white text-black shadow-sm' : 'text-white/75 hover:text-white hover:bg-white/10'
             }`}
@@ -869,7 +869,7 @@ export const NowPlayingModal: React.FC = () => {
             </div>
 
             {/* Right Stage: Queue / Music Pro Style Card */}
-            <div className="lg:col-span-7 w-full h-full max-h-[calc(100vh-110px)] liquid-glass-strong rounded-[30px] p-6 flex flex-col overflow-hidden">
+            <div className="lg:col-span-7 w-full h-full max-h-[calc(100dvh-110px)] liquid-glass-strong rounded-[30px] p-6 flex flex-col overflow-hidden">
               <div className="flex items-center justify-between gap-2 pb-4 border-b border-white/10 shrink-0">
                 <p className="text-sm font-bold tracking-tight">
                   {desktopTab === 'queue' ? 'Up Next Queue' : 'Music Pro Style'}
@@ -897,18 +897,22 @@ export const NowPlayingModal: React.FC = () => {
           )
         ) : (
           /* MOBILE SINGLE-COLUMN PLAYER (< lg) — mounted exclusively on < 1024px */
-          <div className="flex-1 min-h-0 flex flex-col justify-between overflow-y-auto no-scrollbar">
-          <div className="flex-1 min-h-0 flex flex-col overflow-y-auto no-scrollbar my-2 relative">
+          <div className="flex-1 min-h-0 flex flex-col justify-between overflow-hidden">
+          <div className="flex-1 min-h-0 flex flex-col overflow-y-auto no-scrollbar my-1.5 relative">
             <div
-              className={`my-auto w-full flex flex-col ${
-                (queueOpen || lyricsMode) && !showStyleSheet ? 'h-full min-h-0' : ''
+              className={`w-full flex flex-col ${
+                (queueOpen || lyricsMode) && !showStyleSheet
+                  ? 'h-full min-h-0'
+                  : showStyleSheet
+                    ? 'flex-1 min-h-0 gap-2.5'
+                    : 'my-auto'
               }`}
             >
               {queueOpen ? (
                 <div
                   className={`${
-                    showStyleSheet ? 'h-[260px]' : 'h-full'
-                  } min-h-0 liquid-glass-strong rounded-[28px] p-4 flex flex-col overflow-hidden`}
+                    showStyleSheet ? 'flex-1 min-h-[140px] max-h-[36dvh]' : 'h-full min-h-0'
+                  } liquid-glass-strong rounded-[28px] p-4 flex flex-col overflow-hidden`}
                 >
                   <div className="flex items-center justify-between mb-3">
                     <div>
@@ -918,7 +922,7 @@ export const NowPlayingModal: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => setQueueOpen(false)}
-                      className="liquid-pill px-3 py-1 text-xs font-medium cursor-pointer"
+                      className="liquid-pill px-3 py-1.5 min-h-[34px] text-xs font-medium cursor-pointer"
                     >
                       Done
                     </button>
@@ -927,7 +931,7 @@ export const NowPlayingModal: React.FC = () => {
                 </div>
               ) : lyricsMode ? (
                 showStyleSheet ? (
-                  <div className="h-[260px] min-h-0">{renderLyricsBody(false)}</div>
+                  <div className="flex-1 min-h-[140px] max-h-[36dvh]">{renderLyricsBody(false)}</div>
                 ) : (
                   <div className="flex-1 min-h-0 flex flex-col justify-center">
                     {/* Compact 16:9 Music Video / Cover / Full Lyrics Video Stage */}
@@ -954,11 +958,11 @@ export const NowPlayingModal: React.FC = () => {
                   </div>
                 )
               ) : (
-                renderArtStage('max-w-[330px]')
+                renderArtStage('max-w-[min(300px,72vw)]')
               )}
 
               {showStyleSheet && (
-                <div className="w-full liquid-glass-strong rounded-[26px] p-4 z-20 mt-3 shrink-0">
+                <div className="w-full liquid-glass-strong rounded-[26px] p-4 z-20 shrink-0 max-h-[36dvh] overflow-y-auto no-scrollbar">
                   {renderStyleControls(true)}
                 </div>
               )}
@@ -966,9 +970,9 @@ export const NowPlayingModal: React.FC = () => {
           </div>
 
           {/* Bottom Floating Glass Controls Dock */}
-          <div className="space-y-3 pt-1 shrink-0">
-            <div className="flex items-center gap-1.5 sm:gap-2">
-              <div className="flex-1 min-w-0 liquid-glass rounded-[22px] px-3.5 sm:px-4 py-2 flex items-center justify-between gap-2">
+          <div className="space-y-2.5 pt-1 shrink-0">
+            <div className="flex items-center gap-2">
+              <div className="flex-1 min-w-0 liquid-glass rounded-[22px] px-4 py-2.5 flex items-center justify-between gap-2">
                 <div className="min-w-0">
                   <p className="text-sm font-bold truncate">{currentTrack.title}</p>
                   <p className="text-xs text-white/65 truncate">{currentTrack.artist}</p>
@@ -976,51 +980,28 @@ export const NowPlayingModal: React.FC = () => {
               </div>
               <button
                 type="button"
-                onClick={() => {
-                  setQueueOpen(false);
-                  setLyricsMode(!lyricsMode);
-                }}
-                aria-label="Toggle Lyrics"
-                className={`w-10 h-10 sm:w-11 sm:h-11 shrink-0 rounded-full liquid-pill flex items-center justify-center cursor-pointer ${
-                  lyricsMode && !queueOpen ? 'bg-white text-black' : 'text-white/85'
-                }`}
-              >
-                <MessageSquareQuote className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setQueueOpen(!queueOpen)}
-                aria-label="Toggle Queue"
-                className={`w-10 h-10 sm:w-11 sm:h-11 shrink-0 rounded-full liquid-pill flex items-center justify-center cursor-pointer ${
-                  queueOpen ? 'bg-white text-black' : 'text-white/85'
-                }`}
-              >
-                <ListMusic className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
                 onClick={() => void toggleFavorite(currentTrack, 'music')}
                 aria-label="Favorite track"
-                className={`w-10 h-10 sm:w-11 sm:h-11 shrink-0 rounded-full liquid-pill flex items-center justify-center cursor-pointer ${
+                className={`w-11 h-11 shrink-0 rounded-full liquid-pill flex items-center justify-center cursor-pointer ${
                   isFav ? 'text-rose-400' : 'text-white/85'
                 }`}
               >
                 <Heart className={`w-4 h-4 ${isFav ? 'fill-current' : ''}`} />
               </button>
-              {renderTrackActionPills('w-10 h-10 sm:w-11 sm:h-11')}
+              {renderTrackActionPills('w-11 h-11')}
             </div>
 
             {renderSeekBar()}
             {renderTransport()}
 
-            <div className="liquid-glass rounded-full px-4 py-2 flex items-center justify-between gap-3">
+            <div className="liquid-glass rounded-full px-3.5 py-1.5 flex items-center justify-between gap-2">
               <button
                 type="button"
                 onClick={() => {
                   setQueueOpen(false);
                   setLyricsMode(!lyricsMode);
                 }}
-                className={`px-3 py-1 rounded-full text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition ${
+                className={`px-3 py-1.5 min-h-[36px] rounded-full text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition shrink-0 ${
                   lyricsMode && !queueOpen ? 'bg-white text-black' : 'text-white/80 hover:text-white'
                 }`}
               >
@@ -1028,7 +1009,7 @@ export const NowPlayingModal: React.FC = () => {
                 Lyrics
               </button>
 
-              <div className="flex items-center gap-2 flex-1 max-w-[140px]">
+              <div className="flex items-center gap-2 flex-1 max-w-[150px] min-h-[36px]">
                 <Volume2 className="w-3.5 h-3.5 text-white/65 shrink-0" />
                 <input
                   type="range"
@@ -1038,14 +1019,14 @@ export const NowPlayingModal: React.FC = () => {
                   value={volume}
                   onChange={(e) => setVolume(parseFloat(e.target.value))}
                   aria-label="Volume"
-                  className="w-full accent-white h-1 bg-white/25 rounded-full cursor-pointer"
+                  className="w-full accent-white h-8 bg-transparent rounded-full cursor-pointer touch-none"
                 />
               </div>
 
               <button
                 type="button"
                 onClick={() => setQueueOpen(!queueOpen)}
-                className={`px-3 py-1 rounded-full text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition ${
+                className={`px-3 py-1.5 min-h-[36px] rounded-full text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition shrink-0 ${
                   queueOpen ? 'bg-white text-black' : 'text-white/80 hover:text-white'
                 }`}
               >

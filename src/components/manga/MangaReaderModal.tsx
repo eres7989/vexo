@@ -10,6 +10,7 @@ import {
   Minus,
   Plus,
   RefreshCw,
+  SlidersHorizontal,
   X,
 } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
@@ -134,6 +135,7 @@ export const MangaReaderModal: React.FC = () => {
   const [zoomPercent, setZoomPercent] = useState<number>(100);
   const [currentPage, setCurrentPage] = useState<number>(0);
   const [chapterDrawerOpen, setChapterDrawerOpen] = useState<boolean>(false);
+  const [readerControlsOpen, setReaderControlsOpen] = useState<boolean>(false);
 
   const scrollToTop = useCallback(() => {
     scrollContainerRef.current?.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
@@ -150,6 +152,7 @@ export const MangaReaderModal: React.FC = () => {
       setChaptersError(null);
       setPagesError(null);
       setChapterDrawerOpen(false);
+      setReaderControlsOpen(false);
       return;
     }
 
@@ -162,6 +165,7 @@ export const MangaReaderModal: React.FC = () => {
     setChaptersError(null);
     setPagesError(null);
     setChapterDrawerOpen(false);
+    setReaderControlsOpen(false);
 
     const existingChapters = Array.isArray(activeManga.chapters) ? activeManga.chapters : [];
     if (existingChapters.length > 0) {
@@ -421,14 +425,14 @@ export const MangaReaderModal: React.FC = () => {
 
       {/* Sticky Translucent Top Glass Bar */}
       <header className="sticky top-0 z-30 liquid-glass-strong border-x-0 border-t-0 border-b border-white/15">
-        <div className="max-w-7xl mx-auto px-3 sm:px-6 py-2.5 pt-[max(10px,env(safe-area-inset-top))] flex flex-wrap items-center justify-between gap-2.5">
-          {/* Left: Close + Title + Chapter Select */}
-          <div className="flex items-center gap-2.5 min-w-0 flex-1">
+        <div className="max-w-7xl mx-auto px-2.5 sm:px-6 py-1.5 sm:py-2.5 pt-[max(8px,env(safe-area-inset-top))] sm:pt-[max(10px,env(safe-area-inset-top))] flex flex-nowrap sm:flex-wrap items-center justify-between gap-1.5 sm:gap-2.5">
+          {/* Left: Back + Title + Chapter Select */}
+          <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0 flex-1">
             <button
               type="button"
               onClick={closeManga}
-              aria-label="Close manga reader"
-              className="liquid-pill h-9 px-3 inline-flex items-center gap-1.5 text-xs font-semibold text-white shrink-0 cursor-pointer"
+              aria-label="Back to manga catalog"
+              className="liquid-pill min-h-[40px] min-w-[40px] sm:min-h-0 sm:min-w-0 sm:h-9 px-2.5 sm:px-3 inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-white shrink-0 cursor-pointer"
             >
               <ArrowLeft className="w-4 h-4" />
               <span className="hidden sm:inline">Back</span>
@@ -436,17 +440,17 @@ export const MangaReaderModal: React.FC = () => {
 
             <div className="min-w-0 flex-1 max-w-md">
               <div className="flex items-center gap-2 min-w-0">
-                <h1 className="text-sm sm:text-base font-bold text-white truncate">
+                <h1 className="text-xs sm:text-base font-bold text-white truncate leading-tight">
                   {displayManga.title}
                 </h1>
               </div>
-              <div className="flex items-center gap-2 mt-0.5">
+              <div className="flex items-center gap-1.5 sm:gap-2 mt-0.5">
                 {chapters.length > 0 ? (
                   <select
                     aria-label="Select chapter"
                     value={selectedChapterId ?? ''}
                     onChange={(e) => selectChapter(e.target.value)}
-                    className="bg-white/10 hover:bg-white/15 border border-white/20 rounded-full px-2.5 py-0.5 text-[11px] font-medium text-white max-w-[220px] sm:max-w-[280px] truncate cursor-pointer"
+                    className="bg-white/10 hover:bg-white/15 border border-white/20 rounded-full px-2 sm:px-2.5 py-0.5 text-[11px] font-medium text-white min-w-0 max-w-full sm:max-w-[280px] truncate cursor-pointer"
                   >
                     {chapters.map((chap) => (
                       <option
@@ -482,13 +486,13 @@ export const MangaReaderModal: React.FC = () => {
             </div>
           </div>
 
-          {/* Right: Reading Mode, Zoom, Prev/Next Chapter */}
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            {/* Reading Mode Toggle */}
+          {/* Right: Prev/Next Chapter + Desktop Mode/Zoom + Mobile Drawer Toggle/Close */}
+          <div className="flex items-center gap-1 sm:gap-2 shrink-0">
+            {/* Reading Mode Toggle (Desktop sm+) */}
             <div
               role="group"
               aria-label="Reading mode"
-              className="liquid-pill p-0.5 inline-flex items-center gap-0.5"
+              className="hidden sm:inline-flex liquid-pill p-0.5 items-center gap-0.5"
             >
               <button
                 type="button"
@@ -501,7 +505,7 @@ export const MangaReaderModal: React.FC = () => {
                 }`}
               >
                 <AlignJustify className="w-3 h-3" />
-                <span className="hidden sm:inline">Vertical</span>
+                <span>Vertical</span>
               </button>
               <button
                 type="button"
@@ -514,15 +518,15 @@ export const MangaReaderModal: React.FC = () => {
                 }`}
               >
                 <BookOpen className="w-3 h-3" />
-                <span className="hidden sm:inline">Single Page</span>
+                <span>Single Page</span>
               </button>
             </div>
 
-            {/* Zoom Controls */}
+            {/* Zoom Controls (Desktop sm+) */}
             <div
               role="group"
               aria-label="Page width zoom"
-              className="liquid-pill h-8 px-1.5 inline-flex items-center gap-1"
+              className="hidden sm:inline-flex liquid-pill h-8 px-1.5 items-center gap-1"
             >
               <button
                 type="button"
@@ -553,15 +557,15 @@ export const MangaReaderModal: React.FC = () => {
             </div>
 
             {/* Prev / Next Chapter */}
-            <div className="inline-flex items-center gap-1.5">
+            <div className="inline-flex items-center gap-1 sm:gap-1.5">
               <button
                 type="button"
                 onClick={() => prevChapter && selectChapter(prevChapter.id)}
                 disabled={!prevChapter}
                 aria-label="Previous chapter"
-                className="liquid-pill h-8 px-2.5 text-[11px] font-semibold inline-flex items-center gap-1 text-white/90 disabled:opacity-35 cursor-pointer disabled:cursor-not-allowed"
+                className="liquid-pill min-h-[40px] min-w-[40px] sm:min-h-0 sm:min-w-0 sm:h-8 sm:px-2.5 text-[11px] font-semibold inline-flex items-center justify-center gap-1 text-white/90 disabled:opacity-35 cursor-pointer disabled:cursor-not-allowed"
               >
-                <ChevronLeft className="w-3.5 h-3.5" />
+                <ChevronLeft className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                 <span className="hidden lg:inline">Prev Ch</span>
               </button>
               <button
@@ -569,14 +573,107 @@ export const MangaReaderModal: React.FC = () => {
                 onClick={() => nextChapter && selectChapter(nextChapter.id)}
                 disabled={!nextChapter}
                 aria-label="Next chapter"
-                className="liquid-pill h-8 px-2.5 text-[11px] font-semibold inline-flex items-center gap-1 text-white/90 disabled:opacity-35 cursor-pointer disabled:cursor-not-allowed"
+                className="liquid-pill min-h-[40px] min-w-[40px] sm:min-h-0 sm:min-w-0 sm:h-8 sm:px-2.5 text-[11px] font-semibold inline-flex items-center justify-center gap-1 text-white/90 disabled:opacity-35 cursor-pointer disabled:cursor-not-allowed"
               >
                 <span className="hidden lg:inline">Next Ch</span>
-                <ChevronRight className="w-3.5 h-3.5" />
+                <ChevronRight className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
+              </button>
+            </div>
+
+            {/* Mobile Controls Drawer Toggle & Close */}
+            <button
+              type="button"
+              onClick={() => setReaderControlsOpen((v) => !v)}
+              aria-label="Toggle reading mode and zoom controls"
+              aria-expanded={readerControlsOpen}
+              className={`sm:hidden liquid-pill w-10 h-10 inline-flex items-center justify-center cursor-pointer shrink-0 ${
+                readerControlsOpen ? 'bg-white/25 text-white' : 'text-white/85'
+              }`}
+            >
+              <SlidersHorizontal className="w-4 h-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={closeManga}
+              aria-label="Close manga reader"
+              className="sm:hidden liquid-pill w-10 h-10 inline-flex items-center justify-center text-white/85 hover:text-white cursor-pointer shrink-0"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+
+        {/* Collapsible Mobile Secondary Controls Strip (Mode & Zoom) */}
+        {readerControlsOpen && (
+          <div className="sm:hidden border-t border-white/10 bg-black/45 px-3 py-2 flex items-center justify-between gap-2">
+            <div
+              role="group"
+              aria-label="Mobile reading mode"
+              className="liquid-pill p-0.5 inline-flex items-center gap-0.5"
+            >
+              <button
+                type="button"
+                onClick={() => setReadingMode('vertical')}
+                aria-pressed={readingMode === 'vertical'}
+                className={`min-h-[36px] px-3 py-1 rounded-full text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer transition ${
+                  readingMode === 'vertical'
+                    ? 'bg-white text-black shadow-sm'
+                    : 'text-white/75 hover:text-white'
+                }`}
+              >
+                <AlignJustify className="w-3.5 h-3.5" />
+                <span>Vertical</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setReadingMode('single')}
+                aria-pressed={readingMode === 'single'}
+                className={`min-h-[36px] px-3 py-1 rounded-full text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer transition ${
+                  readingMode === 'single'
+                    ? 'bg-white text-black shadow-sm'
+                    : 'text-white/75 hover:text-white'
+                }`}
+              >
+                <BookOpen className="w-3.5 h-3.5" />
+                <span>Single</span>
+              </button>
+            </div>
+
+            <div
+              role="group"
+              aria-label="Mobile page width zoom"
+              className="liquid-pill h-9 px-1.5 inline-flex items-center gap-1"
+            >
+              <button
+                type="button"
+                onClick={() => adjustZoom(-ZOOM_STEP)}
+                disabled={zoomPercent <= MIN_ZOOM}
+                aria-label="Zoom out page width"
+                className="w-8 h-8 rounded-full inline-flex items-center justify-center text-white/85 hover:bg-white/15 disabled:opacity-35 cursor-pointer disabled:cursor-not-allowed"
+              >
+                <Minus className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setZoomPercent(100)}
+                title="Reset zoom to 100%"
+                className="px-1.5 text-[11px] font-semibold tabular-nums text-white/90 cursor-pointer"
+              >
+                {zoomPercent}%
+              </button>
+              <button
+                type="button"
+                onClick={() => adjustZoom(ZOOM_STEP)}
+                disabled={zoomPercent >= MAX_ZOOM}
+                aria-label="Zoom in page width"
+                className="w-8 h-8 rounded-full inline-flex items-center justify-center text-white/85 hover:bg-white/15 disabled:opacity-35 cursor-pointer disabled:cursor-not-allowed"
+              >
+                <Plus className="w-3.5 h-3.5" />
               </button>
             </div>
           </div>
-        </div>
+        )}
 
         {/* Collapsible Chapter List Drawer */}
         {chapterDrawerOpen && chapters.length > 0 && (
@@ -620,7 +717,7 @@ export const MangaReaderModal: React.FC = () => {
       </header>
 
       {/* Main Reader Viewport */}
-      <main className="relative z-10 px-2 sm:px-6 py-5 pb-20">
+      <main className="relative z-10 px-2 sm:px-6 py-4 sm:py-5 pb-[max(5rem,calc(4rem+env(safe-area-inset-bottom)))] sm:pb-20">
         {chaptersLoading ? (
           <div className="max-w-md mx-auto mt-16 liquid-glass rounded-3xl p-8 text-center space-y-3">
             <Loader2 className="w-8 h-8 animate-spin mx-auto text-white/85" />
@@ -774,7 +871,11 @@ export const MangaReaderModal: React.FC = () => {
             className="w-full mx-auto space-y-4"
             style={{ maxWidth: `${maxContentWidth}px` }}
           >
-            <div className="relative rounded-2xl overflow-hidden liquid-glass bg-black/60 shadow-2xl">
+            <div
+              className={`relative rounded-2xl liquid-glass bg-black/60 shadow-2xl ${
+                zoomPercent > 100 ? 'overflow-x-auto' : 'overflow-hidden'
+              }`}
+            >
               <MangaPageImage
                 key={`${selectedChapterId}-single-${currentPage}`}
                 src={pages[currentPage]}
@@ -782,13 +883,13 @@ export const MangaReaderModal: React.FC = () => {
                 eager
                 style={
                   zoomPercent <= 100
-                    ? { maxHeight: `${Math.round(82 * (zoomPercent / 100))}vh` }
-                    : undefined
+                    ? { maxHeight: `${Math.round(82 * (zoomPercent / 100))}dvh` }
+                    : { minWidth: `${zoomPercent}%` }
                 }
                 className={
                   zoomPercent <= 100
                     ? 'w-auto max-w-full h-auto object-contain mx-auto block select-none'
-                    : 'w-full h-auto mx-auto block select-none'
+                    : 'w-full h-auto mx-auto block select-none md:min-w-0!'
                 }
               />
 
@@ -800,9 +901,9 @@ export const MangaReaderModal: React.FC = () => {
                   if (currentPage > 0) goToPage(currentPage - 1);
                   else if (prevChapter) selectChapter(prevChapter.id);
                 }}
-                className="absolute inset-y-0 left-0 w-1/3 cursor-pointer opacity-0 hover:opacity-100 transition-opacity flex items-center justify-start pl-3 bg-gradient-to-r from-black/35 to-transparent"
+                className="absolute inset-y-0 left-0 w-1/3 cursor-pointer opacity-70 md:opacity-0 md:hover:opacity-100 active:opacity-100 transition-opacity flex items-center justify-start pl-2 sm:pl-3 bg-gradient-to-r from-black/20 md:from-black/35 to-transparent"
               >
-                <span className="liquid-pill w-9 h-9 inline-flex items-center justify-center text-white">
+                <span className="liquid-pill w-10 h-10 md:w-9 md:h-9 inline-flex items-center justify-center text-white">
                   <ChevronLeft className="w-5 h-5" />
                 </span>
               </button>
@@ -814,22 +915,22 @@ export const MangaReaderModal: React.FC = () => {
                   if (currentPage < pages.length - 1) goToPage(currentPage + 1);
                   else if (nextChapter) selectChapter(nextChapter.id);
                 }}
-                className="absolute inset-y-0 right-0 w-2/3 cursor-pointer opacity-0 hover:opacity-100 transition-opacity flex items-center justify-end pr-3 bg-gradient-to-l from-black/35 to-transparent"
+                className="absolute inset-y-0 right-0 w-2/3 cursor-pointer opacity-70 md:opacity-0 md:hover:opacity-100 active:opacity-100 transition-opacity flex items-center justify-end pr-2 sm:pr-3 bg-gradient-to-l from-black/20 md:from-black/35 to-transparent"
               >
-                <span className="liquid-pill w-9 h-9 inline-flex items-center justify-center text-white">
+                <span className="liquid-pill w-10 h-10 md:w-9 md:h-9 inline-flex items-center justify-center text-white">
                   <ChevronRight className="w-5 h-5" />
                 </span>
               </button>
             </div>
 
             {/* Bottom Single-Page Navigation Pill */}
-            <div className="sticky bottom-4 z-20 mx-auto w-fit liquid-chrome rounded-full px-3 py-1.5 flex items-center gap-2">
+            <div className="sticky bottom-[max(16px,env(safe-area-inset-bottom))] z-20 mx-auto w-fit liquid-chrome rounded-full px-3 py-1.5 flex items-center gap-2">
               <button
                 type="button"
                 onClick={() => goToPage(currentPage - 1)}
                 disabled={currentPage <= 0}
                 aria-label="Previous page"
-                className="liquid-pill w-8 h-8 inline-flex items-center justify-center text-white disabled:opacity-35 cursor-pointer disabled:cursor-not-allowed"
+                className="liquid-pill w-10 h-10 inline-flex items-center justify-center text-white disabled:opacity-35 cursor-pointer disabled:cursor-not-allowed"
               >
                 <ChevronLeft className="w-4 h-4" />
               </button>
@@ -843,7 +944,7 @@ export const MangaReaderModal: React.FC = () => {
                 onClick={() => goToPage(currentPage + 1)}
                 disabled={currentPage >= pages.length - 1}
                 aria-label="Next page"
-                className="liquid-pill w-8 h-8 inline-flex items-center justify-center text-white disabled:opacity-35 cursor-pointer disabled:cursor-not-allowed"
+                className="liquid-pill w-10 h-10 inline-flex items-center justify-center text-white disabled:opacity-35 cursor-pointer disabled:cursor-not-allowed"
               >
                 <ChevronRight className="w-4 h-4" />
               </button>
@@ -852,7 +953,7 @@ export const MangaReaderModal: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => selectChapter(nextChapter.id)}
-                  className="ml-1 rounded-full bg-white text-black hover:bg-white/90 px-3 py-1 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                  className="ml-1 rounded-full bg-white text-black hover:bg-white/90 px-3 py-1.5 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
                 >
                   Next Ch
                   <ChevronRight className="w-3.5 h-3.5" />

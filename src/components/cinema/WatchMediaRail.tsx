@@ -59,7 +59,7 @@ export const WatchMediaRail: React.FC<WatchMediaRailProps> = ({
             type="button"
             onClick={() => scrollRail(-1)}
             aria-label={`Scroll ${title} left`}
-            className="liquid-pill w-8 h-8 inline-flex items-center justify-center text-white/80 hover:text-white cursor-pointer"
+            className="liquid-pill w-8 h-8 hidden sm:inline-flex items-center justify-center text-white/80 hover:text-white cursor-pointer"
           >
             <ChevronLeft className="w-4 h-4" />
           </button>
@@ -67,7 +67,7 @@ export const WatchMediaRail: React.FC<WatchMediaRailProps> = ({
             type="button"
             onClick={() => scrollRail(1)}
             aria-label={`Scroll ${title} right`}
-            className="liquid-pill w-8 h-8 inline-flex items-center justify-center text-white/80 hover:text-white cursor-pointer"
+            className="liquid-pill w-8 h-8 hidden sm:inline-flex items-center justify-center text-white/80 hover:text-white cursor-pointer"
           >
             <ChevronRight className="w-4 h-4" />
           </button>
@@ -224,7 +224,7 @@ export const WatchMediaRail: React.FC<WatchMediaRailProps> = ({
                     )}
                   </div>
 
-                  <div className="absolute inset-x-0 bottom-0 pl-11 sm:pl-14 pr-3 pb-2.5 flex items-end justify-between gap-2">
+                  <div className="absolute inset-x-0 bottom-0 pl-12 sm:pl-14 pr-3 pb-2.5 flex items-end justify-between gap-2">
                     <div className="min-w-0">
                       {hasLogo ? (
                         <img
@@ -317,7 +317,7 @@ export const WatchMediaRail: React.FC<WatchMediaRailProps> = ({
                     </p>
                   </div>
 
-                  <span className="opacity-0 group-hover:opacity-100 transition duration-200 liquid-pill px-2.5 py-1 inline-flex items-center gap-1 text-[10px] font-bold text-white shrink-0">
+                  <span className="opacity-85 md:opacity-0 md:group-hover:opacity-100 transition duration-200 liquid-pill px-2.5 py-1 inline-flex items-center gap-1 text-[10px] font-bold text-white shrink-0">
                     <Play className="w-3 h-3 fill-white" />
                     Play
                   </span>

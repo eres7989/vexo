@@ -14,6 +14,10 @@
     --surface-muted: rgba(255, 255, 255, 0.65);
   }
 
+  html {
+    overflow-x: clip;
+  }
+
   body {
     font-family: var(--font-sans);
     background-color: #09090c;
@@ -21,6 +25,15 @@
     -webkit-tap-highlight-color: transparent;
     scrollbar-width: none;
     -ms-overflow-style: none;
+  }
+
+  button,
+  a,
+  input,
+  select,
+  textarea,
+  [role='button'] {
+    touch-action: manipulation;
   }
 
   html::-webkit-scrollbar,
@@ -198,9 +211,11 @@
   line-height: 0.82;
   letter-spacing: -0.06em;
 }
-.group:hover .top10-stroke-num {
-  -webkit-text-stroke-color: rgba(255, 255, 255, 0.95);
-  color: rgba(255, 255, 255, 0.14);
+@media (hover: hover) {
+  .group:hover .top10-stroke-num {
+    -webkit-text-stroke-color: rgba(255, 255, 255, 0.95);
+    color: rgba(255, 255, 255, 0.14);
+  }
 }
 
 /* Smooth ambient mesh movement */

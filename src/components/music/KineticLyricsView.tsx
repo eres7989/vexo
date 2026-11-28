@@ -629,14 +629,14 @@ export const KineticLyricsView: React.FC<KineticLyricsViewProps> = ({
           <div
             role="group"
             aria-label="Lyric alignment"
-            className="inline-flex items-center gap-0.5 liquid-glass rounded-full p-1"
+            className="inline-flex items-center gap-1 sm:gap-0.5 liquid-glass rounded-full p-1"
           >
             <button
               type="button"
               aria-label="Align lyrics left"
               aria-pressed={align === 'left'}
               onClick={() => onChangeAlign('left')}
-              className={`w-7 h-6 rounded-full flex items-center justify-center transition cursor-pointer ${
+              className={`min-h-[36px] sm:min-h-0 px-3 sm:px-0 sm:w-7 sm:h-6 rounded-full flex items-center justify-center transition cursor-pointer ${
                 align === 'left'
                   ? 'bg-white text-black shadow-sm'
                   : 'text-white/70 hover:text-white hover:bg-white/10'
@@ -649,7 +649,7 @@ export const KineticLyricsView: React.FC<KineticLyricsViewProps> = ({
               aria-label="Align lyrics right"
               aria-pressed={align === 'right'}
               onClick={() => onChangeAlign('right')}
-              className={`w-7 h-6 rounded-full flex items-center justify-center transition cursor-pointer ${
+              className={`min-h-[36px] sm:min-h-0 px-3 sm:px-0 sm:w-7 sm:h-6 rounded-full flex items-center justify-center transition cursor-pointer ${
                 align === 'right'
                   ? 'bg-white text-black shadow-sm'
                   : 'text-white/70 hover:text-white hover:bg-white/10'
@@ -670,7 +670,7 @@ export const KineticLyricsView: React.FC<KineticLyricsViewProps> = ({
             aria-label="Delay lyrics by 0.5 seconds"
             title="Delay lyrics (-0.5s)"
             onClick={() => nudgeSync(-0.5)}
-            className="px-2 py-1 rounded-full text-[11px] font-semibold tabular-nums text-white/75 hover:text-white hover:bg-white/10 transition cursor-pointer whitespace-nowrap"
+            className="min-h-[36px] sm:min-h-0 px-3 sm:px-2 py-1 rounded-full text-[11px] font-semibold tabular-nums text-white/75 hover:text-white hover:bg-white/10 transition cursor-pointer whitespace-nowrap"
           >
             -0.5s
           </button>
@@ -681,7 +681,7 @@ export const KineticLyricsView: React.FC<KineticLyricsViewProps> = ({
             title="Click to reset sync offset"
             onClick={resetSync}
             disabled={normalizedOffset === 0}
-            className={`px-2 py-1 rounded-full text-[11px] font-semibold tabular-nums transition whitespace-nowrap ${
+            className={`min-h-[36px] sm:min-h-0 px-3 sm:px-2 py-1 rounded-full text-[11px] font-semibold tabular-nums transition whitespace-nowrap ${
               normalizedOffset !== 0
                 ? 'bg-white/15 text-white hover:bg-white/25 cursor-pointer'
                 : 'text-white/70 cursor-default'
@@ -695,7 +695,7 @@ export const KineticLyricsView: React.FC<KineticLyricsViewProps> = ({
             aria-label="Advance lyrics by 0.5 seconds"
             title="Advance lyrics (+0.5s)"
             onClick={() => nudgeSync(0.5)}
-            className="px-2 py-1 rounded-full text-[11px] font-semibold tabular-nums text-white/75 hover:text-white hover:bg-white/10 transition cursor-pointer whitespace-nowrap"
+            className="min-h-[36px] sm:min-h-0 px-3 sm:px-2 py-1 rounded-full text-[11px] font-semibold tabular-nums text-white/75 hover:text-white hover:bg-white/10 transition cursor-pointer whitespace-nowrap"
           >
             +0.5s
           </button>
@@ -704,7 +704,7 @@ export const KineticLyricsView: React.FC<KineticLyricsViewProps> = ({
         <div
           role="group"
           aria-label="Lyric animation style"
-          className="inline-flex items-center gap-1 liquid-glass rounded-full p-1 max-w-full"
+          className="inline-flex items-center gap-1 liquid-glass rounded-full p-1 max-w-full overflow-x-auto no-scrollbar"
         >
           <span className="hidden sm:inline-flex items-center gap-1 pl-2 pr-1 text-[10px] font-semibold uppercase tracking-wider text-white/55">
             <Sparkles className="w-3 h-3" />
@@ -717,7 +717,7 @@ export const KineticLyricsView: React.FC<KineticLyricsViewProps> = ({
                 type="button"
                 aria-pressed={active}
                 onClick={() => onChangeLyricStyle(option.id)}
-                className={`px-2.5 py-1 rounded-full text-[11px] font-semibold transition cursor-pointer ${
+                className={`min-h-[36px] sm:min-h-0 px-3 sm:px-2.5 py-1 rounded-full text-[11px] font-semibold transition cursor-pointer shrink-0 ${
                   active
                     ? 'bg-white text-black shadow-sm'
                     : 'text-white/75 hover:text-white hover:bg-white/10'

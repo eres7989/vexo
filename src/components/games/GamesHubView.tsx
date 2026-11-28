@@ -55,7 +55,7 @@ const GamesHeroBillboard: React.FC<{
     <section
       aria-label="Featured Games Showcase"
       className="relative -mx-4 sm:-mx-6 lg:-mx-10 xl:-mx-12 2xl:-mx-16 -mt-[max(12px,env(safe-area-inset-top))] md:-mt-24 flex flex-col overflow-hidden select-none"
-      style={{ minHeight: 'min(72vh, 680px)' }}
+      style={{ minHeight: 'min(72dvh, 680px)' }}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
     >
@@ -104,7 +104,7 @@ const GamesHeroBillboard: React.FC<{
       />
 
       {/* Foreground */}
-      <div className="relative z-10 flex-1 flex flex-col md:flex-row justify-between gap-6 w-full px-4 sm:px-6 lg:px-10 xl:px-12 2xl:px-16 pb-6 md:pb-8 pt-28 md:pt-36">
+      <div className="relative z-10 flex-1 flex flex-col md:flex-row justify-between gap-6 w-full px-4 sm:px-6 lg:px-10 xl:px-12 2xl:px-16 pb-6 md:pb-8 pt-[max(24px,env(safe-area-inset-top))] md:pt-36">
         {/* Left CTA stack (stays at original comfortable mid-left position) */}
         <div className="max-w-xl space-y-3 md:self-start md:mt-2">
           {/* Genre badge */}
@@ -116,7 +116,7 @@ const GamesHeroBillboard: React.FC<{
           </div>
 
           {/* Title */}
-          <h1 className="text-4xl sm:text-5xl lg:text-6xl font-black uppercase tracking-tight leading-[0.9] text-white drop-shadow-2xl">
+          <h1 className="text-4xl sm:text-5xl lg:text-6xl font-black uppercase tracking-tight leading-[0.9] text-white drop-shadow-2xl break-words">
             {active.title}
           </h1>
 
@@ -144,7 +144,7 @@ const GamesHeroBillboard: React.FC<{
 
           {/* Dot indicators */}
           {slides.length > 1 && (
-            <div className="flex items-center gap-1.5 pt-1" role="group" aria-label="Game slides">
+            <div className="flex items-center -ml-2 pt-1" role="group" aria-label="Game slides">
               {slides.map((_, idx) => (
                 <button
                   key={idx}
@@ -152,12 +152,16 @@ const GamesHeroBillboard: React.FC<{
                   onClick={() => goTo(idx)}
                   aria-pressed={idx === safeIdx}
                   aria-label={`Slide ${idx + 1}`}
-                  className={`h-1 rounded-full cursor-pointer transition-all duration-300 ${
-                    idx === safeIdx
-                      ? 'w-7 bg-white'
-                      : 'w-3.5 bg-white/35 hover:bg-white/55'
-                  }`}
-                />
+                  className="p-2 cursor-pointer inline-flex items-center justify-center group"
+                >
+                  <span
+                    className={`block h-1 rounded-full transition-all duration-300 ${
+                      idx === safeIdx
+                        ? 'w-7 bg-white'
+                        : 'w-3.5 bg-white/35 group-hover:bg-white/55'
+                    }`}
+                  />
+                </button>
               ))}
             </div>
           )}
@@ -256,7 +260,7 @@ const GameCard: React.FC<{ game: GameItem; onPlay: (g: GameItem) => void; badge?
       />
 
       {/* Gradient overlay */}
-      <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition duration-300" />
+      <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-transparent opacity-60 md:opacity-0 md:group-hover:opacity-100 transition duration-300" />
 
       {/* Free / badge */}
       {badge && (
@@ -265,8 +269,8 @@ const GameCard: React.FC<{ game: GameItem; onPlay: (g: GameItem) => void; badge?
         </span>
       )}
 
-      {/* Play button on hover */}
-      <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition duration-200">
+      {/* Play button on hover / touch */}
+      <div className="absolute inset-0 flex items-center justify-center opacity-85 md:opacity-0 md:group-hover:opacity-100 transition duration-200">
         <div className="w-11 h-11 rounded-full bg-white/90 backdrop-blur-sm flex items-center justify-center shadow-xl">
           <Play className="w-5 h-5 fill-black text-black ml-0.5" />
         </div>
@@ -313,7 +317,7 @@ const GameRail: React.FC<{
             type="button"
             onClick={() => scroll(-1)}
             aria-label={`Scroll ${title} left`}
-            className="liquid-pill w-8 h-8 inline-flex items-center justify-center text-white/80 hover:text-white cursor-pointer"
+            className="liquid-pill w-8 h-8 hidden sm:inline-flex items-center justify-center text-white/80 hover:text-white cursor-pointer"
           >
             <ChevronLeft className="w-4 h-4" />
           </button>
@@ -321,7 +325,7 @@ const GameRail: React.FC<{
             type="button"
             onClick={() => scroll(1)}
             aria-label={`Scroll ${title} right`}
-            className="liquid-pill w-8 h-8 inline-flex items-center justify-center text-white/80 hover:text-white cursor-pointer"
+            className="liquid-pill w-8 h-8 hidden sm:inline-flex items-center justify-center text-white/80 hover:text-white cursor-pointer"
           >
             <ChevronRight className="w-4 h-4" />
           </button>
@@ -333,7 +337,7 @@ const GameRail: React.FC<{
         className="flex gap-3 md:gap-4 overflow-x-auto no-scrollbar scroll-smooth pb-2"
       >
         {games.map((game) => (
-          <div key={game.id} className="w-[120px] sm:w-[140px] lg:w-[155px] xl:w-[165px] shrink-0 overflow-hidden">
+          <div key={game.id} className="w-[136px] sm:w-[152px] lg:w-[155px] xl:w-[165px] shrink-0 overflow-hidden">
             <GameCard game={game} onPlay={onPlay} badge={badge} />
           </div>
         ))}

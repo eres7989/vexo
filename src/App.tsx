@@ -32,7 +32,7 @@ export const App: React.FC = () => {
   }, [activeTab]);
 
   return (
-    <div className={`min-h-screen relative overflow-x-clip ${finishClass(glassFinish)}`}>
+    <div className={`min-h-[100dvh] relative overflow-x-clip ${finishClass(glassFinish)}`}>
       <AdaptiveBackdrop
         palette={activePalette}
         finish={glassFinish}
@@ -40,7 +40,7 @@ export const App: React.FC = () => {
       />
 
       {/* Responsive Liquid Glass Shell (390px mobile -> 768px tablet -> 1440px+ desktop) */}
-      <main className="w-full max-w-none mx-auto px-4 sm:px-6 lg:px-10 xl:px-12 2xl:px-16 pt-[max(12px,env(safe-area-inset-top))] md:pt-24 pb-36 md:pb-28 min-h-screen">
+      <main className="w-full max-w-none mx-auto px-4 sm:px-6 lg:px-10 xl:px-12 2xl:px-16 pt-[max(12px,env(safe-area-inset-top))] md:pt-24 pb-[calc(11.5rem+env(safe-area-inset-bottom))] md:pb-28 min-h-[100dvh]">
         {activeTab === 'music' && <MusicHubView />}
         {activeTab === 'cinema' && (
           <Suspense fallback={null}>

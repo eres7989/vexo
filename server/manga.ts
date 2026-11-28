@@ -14,6 +14,7 @@ import {
   parseWebtoonClubId,
   parseWeebCentralChapterId,
   parseWeebCentralId,
+  stripProviderBranding,
 } from './mangaProviders.js';
 import {
   ASURA_SITE_ORIGIN,
@@ -360,6 +361,16 @@ function cleanText(text: string): string {
   return text.replace(/\s+/g, ' ').trim();
 }
 
+function normalizeIsoTimestamp(raw: string | undefined): string | undefined {
+  const trimmed = (raw || '').trim();
+  if (!trimmed) return undefined;
+  const ms = Date.parse(trimmed);
+  if (!Number.isFinite(ms)) return undefined;
+  const date = new Date(ms);
+  if (date.getUTCFullYear() < 2000) return undefined;
+  return date.toISOString();
+}
+
 function parseMangaPillCardsFromHome(html: string): MangaItem[] {
   const $ = load(html);
   const items: MangaItem[] = [];
@@ -384,20 +395,59 @@ function parseMangaPillCardsFromHome(html: string): MangaItem[] {
     const cover = wrapMangaImageUrl(rawImg, `${MANGAPILL_ORIGIN}/`);
 
     const titleText =
-      cleanText(link.find('div.font-black, div.font-bold').first().text()) ||
-      cleanText(card.find('div.font-black, div.font-bold').first().text()) ||
-      cleanText(link.text());
+      stripProviderBranding(link.find('div.font-black, div.font-bold').first().text()) ||
+      stripProviderBranding(card.find('div.font-black, div.font-bold').first().text()) ||
+      stripProviderBranding(link.text());
 
     if (!titleText) return;
 
-    const latestChapRaw = cleanText(
+    const recentChapters: MangaChapter[] = [];
+    const seenChaps = new Set<string>();
+    const timeNodes = card.find('time[datetime]');
+    card.find('a[href^="/chapters/"]').each((idx, chapEl) => {
+      if (recentChapters.length >= 3) return false;
+      const href = ($(chapEl).attr('href') || '').trim().split('?')[0];
+      const pathWithoutLeadingSlash = href.replace(/^\/+/, '');
+      const match = /^chapters\/([a-z0-9_-]+)\/([a-z0-9._-]+)$/i.exec(pathWithoutLeadingSlash);
+      if (!match || !isSafePillSlug(match[2])) return;
+
+      const chapId = `mpchap-${pathWithoutLeadingSlash}`;
+      if (seenChaps.has(chapId)) return;
+      seenChaps.add(chapId);
+
+      const rawChapText = stripProviderBranding(
+        $(chapEl).find('div.font-black').first().text() || $(chapEl).text()
+      );
+      const normalizedText = rawChapText.startsWith('#')
+        ? `Chapter ${rawChapText.slice(1).trim()}`
+        : rawChapText;
+      const parsedNum = extractChapterNumber(normalizedText, pathWithoutLeadingSlash);
+      const number = Number.isFinite(parsedNum) ? parsedNum : recentChapters.length + 1;
+      const chapterLabel = Number.isFinite(parsedNum)
+        ? `Chapter ${parsedNum}`
+        : normalizedText || `Chapter ${recentChapters.length + 1}`;
+      const chapTitle = normalizedText || chapterLabel;
+      const publishedAt = normalizeIsoTimestamp(timeNodes.eq(idx).attr('datetime'));
+
+      recentChapters.push({
+        id: chapId,
+        title: chapTitle,
+        number,
+        chapterLabel,
+        ...(publishedAt ? { publishedAt } : {}),
+      });
+    });
+
+    const latestChapRaw = stripProviderBranding(
       card.find('a[href^="/chapters/"] div.font-black, a[href^="/chapters/"]').first().text()
     );
-    const latestChapter = latestChapRaw
+    const fallbackLatestChapter = latestChapRaw
       ? latestChapRaw.startsWith('#')
-        ? `Ch. ${latestChapRaw.slice(1)}`
+        ? `Ch. ${latestChapRaw.slice(1).trim()}`
         : latestChapRaw
       : undefined;
+    const latestChapter = recentChapters[0]?.chapterLabel || fallbackLatestChapter;
+    const updatedAt = recentChapters[0]?.publishedAt;
 
     seen.add(parsed.id);
     items.push({
@@ -409,6 +459,8 @@ function parseMangaPillCardsFromHome(html: string): MangaItem[] {
       genres: [],
       description: `Read ${titleText} chapters online in HD.`,
       latestChapter,
+      ...(recentChapters.length > 0 ? { recentChapters } : {}),
+      ...(updatedAt ? { updatedAt } : {}),
       source: 'mangapill',
     });
   });
@@ -435,15 +487,15 @@ function parseMangaPillSearchResults(html: string): MangaItem[] {
     const cover = wrapMangaImageUrl(rawImg, `${MANGAPILL_ORIGIN}/`);
 
     const titleText =
-      cleanText(card.find('div.font-black').first().text()) ||
-      cleanText(mangaLinks.last().text()) ||
-      cleanText(mangaLinks.first().text());
+      stripProviderBranding(card.find('div.font-black').first().text()) ||
+      stripProviderBranding(mangaLinks.last().text()) ||
+      stripProviderBranding(mangaLinks.first().text());
 
     if (!titleText) return;
 
     const metaTokens = card
       .find('div.text-xs > div, div.text-xs span')
-      .map((_idx, node) => cleanText($(node).text()))
+      .map((_idx, node) => stripProviderBranding($(node).text()))
       .get()
       .filter(Boolean);
     const subtitle = metaTokens.length > 0 ? metaTokens.slice(0, 3).join(' • ') : 'Manga Series';
@@ -485,7 +537,7 @@ function extractChapterNumber(label: string, hrefPath: string): number {
 
 function parseMangaPillDetail(html: string, numId: string, slug: string): MangaDetailResult | null {
   const $ = load(html);
-  const title = cleanText($('h1').first().text());
+  const title = stripProviderBranding($('h1').first().text());
   if (!title) return null;
 
   const primaryImg =
@@ -498,7 +550,7 @@ function parseMangaPillDetail(html: string, numId: string, slug: string): MangaD
   const cover = wrapMangaImageUrl(rawCover, `${MANGAPILL_ORIGIN}/`);
 
   const description =
-    cleanText($('p.text-sm').first().text()) || `Read ${title} online.`;
+    stripProviderBranding($('p.text-sm').first().text()) || `Read ${title} online.`;
 
   const genreSet = new Set<string>();
   $('a[href*="/search?genre="]').each((_i, el) => {
@@ -534,13 +586,14 @@ function parseMangaPillDetail(html: string, numId: string, slug: string): MangaD
   $('a[href^="/chapters/"]').each((idx, el) => {
     const href = ($(el).attr('href') || '').trim().split('?')[0];
     const pathWithoutLeadingSlash = href.replace(/^\/+/, '');
-    if (!/^chapters\/[a-z0-9_-]+\/[a-z0-9._-]+$/i.test(pathWithoutLeadingSlash)) return;
+    const pillMatch = /^chapters\/([a-z0-9_-]+)\/([a-z0-9._-]+)$/i.exec(pathWithoutLeadingSlash);
+    if (!pillMatch || !isSafePillSlug(pillMatch[2])) return;
 
     const id = `mpchap-${pathWithoutLeadingSlash}`;
     if (seenChapters.has(id)) return;
     seenChapters.add(id);
 
-    const rawLabel = cleanText($(el).text()) || `Chapter ${idx + 1}`;
+    const rawLabel = stripProviderBranding($(el).text()) || `Chapter ${idx + 1}`;
     const parsedNumber = extractChapterNumber(rawLabel, pathWithoutLeadingSlash);
     const chapterLabel = Number.isFinite(parsedNumber)
       ? `Chapter ${parsedNumber}`
@@ -690,14 +743,14 @@ function mapMangaDexItem(
   entity: MangaDexMangaEntity,
   chapters?: MangaChapter[]
 ): MangaItem | null {
-  const title = cleanText(
+  const title = stripProviderBranding(
     pickLocalizedText(entity.attributes?.title, entity.attributes?.altTitles)
   );
   if (!title) return null;
 
   const cover = buildMangaDexCover(entity);
   const rawDesc = pickLocalizedText(entity.attributes?.description);
-  const description = cleanText(rawDesc) || `Read ${title} chapters online in HD.`;
+  const description = stripProviderBranding(rawDesc) || `Read ${title} chapters online in HD.`;
   const genres = (entity.attributes?.tags || [])
     .map((t) => cleanText(t.attributes?.name?.en || ''))
     .filter(Boolean)
@@ -743,7 +796,11 @@ async function fetchMangaDexReadableFeed(mangaUuid: string, limit = 100): Promis
   );
 }
 
-async function searchMangaDexCatalog(query: string, genre = ''): Promise<MangaItem[]> {
+async function searchMangaDexCatalog(
+  query: string,
+  genre = '',
+  sort = ''
+): Promise<MangaItem[]> {
   const genreNeedle = genre.trim().toLowerCase();
   const params = new URLSearchParams({
     limit: genreNeedle ? '32' : '18',
@@ -754,6 +811,8 @@ async function searchMangaDexCatalog(query: string, genre = ''): Promise<MangaIt
   params.append('contentRating[]', 'suggestive');
   if (query) {
     params.set('title', query);
+  } else if (sort === 'latest') {
+    params.set('order[latestUploadedChapter]', 'desc');
   } else {
     params.set('order[followedCount]', 'desc');
   }
@@ -822,7 +881,7 @@ async function getMangaDexDetail(mangaUuid: string): Promise<MangaDetailResult |
     if (existing && existing.pages >= pages) return;
 
     const chapterLabel = rawNumStr ? `Chapter ${rawNumStr}` : `Chapter ${idx + 1}`;
-    const customTitle = cleanText(entry.attributes?.title || '');
+    const customTitle = stripProviderBranding(entry.attributes?.title);
     const title = customTitle ? `${chapterLabel}: ${customTitle}` : chapterLabel;
 
     byChapterNum.set(dedupeKey, {
@@ -1336,14 +1395,46 @@ function mergeProviderCatalogs(lists: MangaItem[][]): MangaItem[] {
       }
 
       const existing = merged[existingIdx];
-      if (scoreCoverQuality(item.cover) > scoreCoverQuality(existing.cover)) {
+      const sameSource = existing.source === item.source;
+      const upgradeCover = scoreCoverQuality(item.cover) > scoreCoverQuality(existing.cover);
+      const nextGenres = existing.genres.length > 0 ? existing.genres : item.genres;
+      const nextLatestChapter = existing.latestChapter || item.latestChapter;
+      const nextStatus = existing.status || item.status;
+      // Never graft recentChapters across differing sources because chapter IDs are source-scoped.
+      const nextRecentChapters =
+        existing.recentChapters && existing.recentChapters.length > 0
+          ? existing.recentChapters
+          : sameSource
+          ? item.recentChapters
+          : undefined;
+      const nextRating = existing.rating ?? item.rating;
+      const nextUpdatedAt = existing.updatedAt || (sameSource ? item.updatedAt : undefined);
+
+      if (
+        upgradeCover ||
+        nextGenres !== existing.genres ||
+        nextLatestChapter !== existing.latestChapter ||
+        nextStatus !== existing.status ||
+        nextRecentChapters !== existing.recentChapters ||
+        nextRating !== existing.rating ||
+        nextUpdatedAt !== existing.updatedAt
+      ) {
         merged[existingIdx] = {
           ...existing,
-          cover: item.cover,
-          banner: item.banner || item.cover,
-          genres: existing.genres.length > 0 ? existing.genres : item.genres,
-          latestChapter: existing.latestChapter || item.latestChapter,
-          status: existing.status || item.status,
+          ...(upgradeCover
+            ? {
+                cover: item.cover,
+                banner: item.banner || item.cover,
+              }
+            : {}),
+          genres: nextGenres,
+          latestChapter: nextLatestChapter,
+          status: nextStatus,
+          ...(nextRecentChapters && nextRecentChapters.length > 0
+            ? { recentChapters: nextRecentChapters }
+            : {}),
+          ...(nextRating !== undefined ? { rating: nextRating } : {}),
+          ...(nextUpdatedAt ? { updatedAt: nextUpdatedAt } : {}),
         };
       }
     }
@@ -1352,7 +1443,11 @@ function mergeProviderCatalogs(lists: MangaItem[][]): MangaItem[] {
   return merged;
 }
 
-async function searchMangaPillCatalog(q: string, genre: string): Promise<MangaItem[]> {
+async function searchMangaPillCatalog(
+  q: string,
+  genre: string,
+  sort = ''
+): Promise<MangaItem[]> {
   let items: MangaItem[] = [];
 
   if (q || genre) {
@@ -1375,15 +1470,16 @@ async function searchMangaPillCatalog(q: string, genre: string): Promise<MangaIt
     return items;
   }
 
-  const homeRes = await fetchUpstreamHtml(`${MANGAPILL_ORIGIN}/`);
-  if (homeRes.html) {
-    items = parseMangaPillCardsFromHome(homeRes.html);
-  }
+  const primaryPaths =
+    sort === 'latest'
+      ? [`${MANGAPILL_ORIGIN}/chapters`, `${MANGAPILL_ORIGIN}/`]
+      : [`${MANGAPILL_ORIGIN}/`, `${MANGAPILL_ORIGIN}/chapters`];
 
-  if (items.length === 0) {
-    const chaptersRes = await fetchUpstreamHtml(`${MANGAPILL_ORIGIN}/chapters`);
-    if (chaptersRes.html) {
-      items = parseMangaPillCardsFromHome(chaptersRes.html);
+  for (const pageUrl of primaryPaths) {
+    const res = await fetchUpstreamHtml(pageUrl);
+    if (res.html) {
+      items = parseMangaPillCardsFromHome(res.html);
+      if (items.length > 0) break;
     }
   }
 
@@ -1400,17 +1496,19 @@ async function searchMangaPillCatalog(q: string, genre: string): Promise<MangaIt
 export async function getMangaCatalog(
   rawQuery = '',
   rawGenre = '',
-  rawSource = 'all'
+  rawSource = 'all',
+  rawSort = ''
 ): Promise<MangaItem[]> {
   const q = cleanText(rawQuery);
   const gClean = cleanText(rawGenre);
   const genre = gClean && gClean.toLowerCase() !== 'all' ? gClean : '';
   const source = normalizeMangaSource(rawSource);
+  const sort = rawSort.trim().toLowerCase() === 'latest' ? 'latest' : '';
 
   const cacheKey =
     q || genre
-      ? `src:${source}|search:${q.toLowerCase()}|genre:${genre.toLowerCase()}`
-      : `src:${source}|trending`;
+      ? `src:${source}|search:${q.toLowerCase()}|genre:${genre.toLowerCase()}|sort:${sort || 'default'}`
+      : `src:${source}|trending|sort:${sort || 'default'}`;
   const cached = catalogCache.get(cacheKey);
   if (cached) return cached;
 
@@ -1424,13 +1522,13 @@ export async function getMangaCatalog(
     }
   } else if (source === 'mangapill') {
     try {
-      items = await searchMangaPillCatalog(q, genre);
+      items = await searchMangaPillCatalog(q, genre, sort);
     } catch {
       items = [];
     }
   } else if (source === 'mangakatana') {
     try {
-      items = await providers.searchMangaKatana(q, genre);
+      items = await providers.searchMangaKatana(q, genre, sort);
     } catch {
       items = [];
     }
@@ -1442,31 +1540,40 @@ export async function getMangaCatalog(
     }
   } else if (source === 'asurascans') {
     try {
-      items = await jsonProviders.searchAsura(q, genre);
+      items = await jsonProviders.searchAsura(q, genre, sort);
     } catch {
       items = [];
     }
   } else if (source === 'vortexscans') {
     try {
-      items = await jsonProviders.searchVortex(q, genre);
+      items = await jsonProviders.searchVortex(q, genre, sort);
     } catch {
       items = [];
     }
   } else if (source === 'mangadex') {
     try {
-      items = await searchMangaDexCatalog(q, genre);
+      items = await searchMangaDexCatalog(q, genre, sort);
     } catch {
       items = [];
     }
   } else {
-    const settled = await Promise.allSettled([
-      providers.searchWeebCentral(q, genre),
-      searchMangaPillCatalog(q, genre),
-      providers.searchMangaKatana(q, genre),
-      providers.searchWebtoonClub(q, genre),
-      jsonProviders.searchAsura(q, genre),
-      jsonProviders.searchVortex(q, genre),
-    ]);
+    const settled = await Promise.allSettled(
+      sort === 'latest'
+        ? [
+            jsonProviders.searchAsura(q, genre, sort),
+            jsonProviders.searchVortex(q, genre, sort),
+            providers.searchMangaKatana(q, genre, sort),
+            searchMangaPillCatalog(q, genre, sort),
+          ]
+        : [
+            providers.searchWeebCentral(q, genre),
+            searchMangaPillCatalog(q, genre, sort),
+            providers.searchMangaKatana(q, genre, sort),
+            providers.searchWebtoonClub(q, genre),
+            jsonProviders.searchAsura(q, genre, sort),
+            jsonProviders.searchVortex(q, genre, sort),
+          ]
+    );
 
     const lists = settled.map((entry) => (entry.status === 'fulfilled' ? entry.value : []));
     items = mergeProviderCatalogs(lists);
@@ -1474,7 +1581,7 @@ export async function getMangaCatalog(
     // MangaDex fallback when combined open-provider results are sparse (< 6)
     if (items.length < 6) {
       try {
-        const mdItems = await searchMangaDexCatalog(q, genre);
+        const mdItems = await searchMangaDexCatalog(q, genre, sort);
         if (mdItems.length > 0) {
           items = mergeProviderCatalogs([items, mdItems]);
         }

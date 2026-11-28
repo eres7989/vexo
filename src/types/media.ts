@@ -194,6 +194,7 @@ export interface MangaChapter {
   title: string;
   number: number;
   chapterLabel: string;
+  publishedAt?: string;
 }
 
 export interface MangaItem {
@@ -206,6 +207,9 @@ export interface MangaItem {
   status?: string;
   description: string;
   latestChapter?: string;
+  recentChapters?: MangaChapter[];
+  rating?: number;
+  updatedAt?: string;
   source:
     | 'weebcentral'
     | 'mangapill'

@@ -33,6 +33,25 @@ const NSFW_TOKEN_RE =
   /(?:^|[^a-z0-9+])(adult|mature|smut|erotica|erotic|hentai|pornhwa|nsfw|ecchi|harem|yaoi|yuri|lewd|steamy|18\+|18-plus|r18|r-18|pervert|milf|incest|ntr|uncensored|mom-swap|swap-pact|stepmom|step-mom|stepsis|step-sis)(?:$|[^a-z0-9+])/i;
 const NSFW_EXACT_SUBSTR_RE =
   /(?:hentai|pornhwa|erotica|uncensored|nsfw|18\+|ecchi|smut|milf|mom[-_\s]?swap|swap[-_\s]?pact|stepmom)/i;
+const PROVIDER_BRANDING_URL_RE =
+  /(?:https?:\/\/)?(?:www\.|api\.|gg\.)?(?:asurascans|asuracomic|asuratoons|vortexscans|mangapill|weebcentral|mangakatana|webtoonclub|mangadex)\.[a-z0-9.-]+(?:\/\S*)?/gi;
+const PROVIDER_BRANDING_NAME_RE =
+  /\b(?:asura\s*scans?|asurascans|asura\s*comics?|asuracomics?|asuratoons|vortex\s*scans?|vortexscans|vortex\s*comics?|mangapill|weeb\s*central|mangakatana|webtoon\s*club|mangadex)\b/gi;
+const PROVIDER_RESIDUAL_RE =
+  /\b(?:asurascans|asuracomic|asuratoons|vortexscans|mangapill|weebcentral|weeb central|mangakatana|webtoonclub|webtoon club|mangadex)\b/i;
+
+/** Strip upstream scanlation/aggregator names and URLs from user-facing text. */
+export function stripProviderBranding(rawText: string | null | undefined): string {
+  const val = (rawText || '').replace(/\s+/g, ' ').trim();
+  if (!val) return '';
+  const cleaned = val
+    .replace(PROVIDER_BRANDING_URL_RE, '')
+    .replace(PROVIDER_BRANDING_NAME_RE, '')
+    .replace(/\s{2,}/g, ' ')
+    .replace(/\s+([.,!?;:])/g, '$1')
+    .trim();
+  return PROVIDER_RESIDUAL_RE.test(cleaned) ? '' : cleaned;
+}
 
 function isSafeSegment(value: string, pattern: RegExp = STRICT_SLUG_RE): boolean {
   return (
@@ -261,6 +280,11 @@ export function parseWebtoonClubChapterId(
 export function createMangaProviders(deps: MangaProviderDeps) {
   const { fetchUpstreamHtml, wrapMangaImageUrl, cleanText, extractChapterNumber } = deps;
 
+  function sanitizeDescription(rawText: string | undefined, title: string): string {
+    const cleaned = stripProviderBranding(rawText);
+    return cleaned || `Read ${title} chapters online in HD.`;
+  }
+
   function parseWeebCentralSeriesHref(
     rawHref: string | undefined
   ): { seriesId: string; slug: string; id: string } | null {
@@ -323,15 +347,15 @@ export function createMangaProviders(deps: MangaProviderDeps) {
       );
       const cover = wrapMangaImageUrl(rawImg, `${WEEBCENTRAL_ORIGIN}/`);
 
-      const altTitle = cleanText((imgEl.attr('alt') || '').replace(/\s+cover$/i, ''));
+      const altTitle = stripProviderBranding((imgEl.attr('alt') || '').replace(/\s+cover$/i, ''));
       const titleText =
-        cleanText(card.find('div.font-semibold, div.truncate.font-semibold').first().text()) ||
-        cleanText(link.text()) ||
+        stripProviderBranding(card.find('div.font-semibold, div.truncate.font-semibold').first().text()) ||
+        stripProviderBranding(link.text()) ||
         altTitle;
       if (!titleText) return;
 
       const latestChapter =
-        cleanText(card.find('a[href*="/chapters/"] span').first().text()) || undefined;
+        stripProviderBranding(card.find('a[href*="/chapters/"] span').first().text()) || undefined;
 
       seen.add(parsed.id);
       items.push({
@@ -374,10 +398,10 @@ export function createMangaProviders(deps: MangaProviderDeps) {
 
       const sections = art.children('section');
       const metaSection = sections.length > 1 ? sections.eq(1) : art;
-      const altTitle = cleanText((imgEl.attr('alt') || '').replace(/\s+cover$/i, ''));
+      const altTitle = stripProviderBranding((imgEl.attr('alt') || '').replace(/\s+cover$/i, ''));
       const titleText =
-        cleanText(metaSection.find('a[href*="/series/"]').first().text()) ||
-        cleanText(art.find('div.text-ellipsis, div.truncate').first().text()) ||
+        stripProviderBranding(metaSection.find('a[href*="/series/"]').first().text()) ||
+        stripProviderBranding(art.find('div.text-ellipsis, div.truncate').first().text()) ||
         altTitle;
       if (!titleText) return;
 
@@ -458,7 +482,7 @@ export function createMangaProviders(deps: MangaProviderDeps) {
     }
 
     const $ = load(detailRes.html);
-    const title = cleanText($('h1').first().text());
+    const title = stripProviderBranding($('h1').first().text());
     if (!title) return null;
 
     const coverImg = $('img[src*="cover"], img[src*="compsci88"]').first();
@@ -491,9 +515,7 @@ export function createMangaProviders(deps: MangaProviderDeps) {
         }
       });
     }
-    if (!description) {
-      description = `Read ${title} chapters online in HD.`;
-    }
+    description = sanitizeDescription(description, title);
 
     const genreSet = new Set<string>();
     $('a[href*="included_tag="]').each((_i, el) => {
@@ -536,8 +558,8 @@ export function createMangaProviders(deps: MangaProviderDeps) {
 
         const labelSpan = $c(el).find('span.grow > span').first();
         const rawLabel =
-          cleanText(labelSpan.text()) ||
-          cleanText($c(el).find('span').not('.text-datetime').first().text()) ||
+          stripProviderBranding(labelSpan.text()) ||
+          stripProviderBranding($c(el).find('span').not('.text-datetime').first().text()) ||
           `Chapter ${idx + 1}`;
         const parsedNumber = extractChapterNumber(rawLabel, chapterId);
         const chapterLabel = Number.isFinite(parsedNumber)
@@ -623,32 +645,98 @@ export function createMangaProviders(deps: MangaProviderDeps) {
     }
   }
 
-  function parseMangaKatanaCards(html: string, requestedGenre?: string): MangaItem[] {
+  function parseMangaKatanaCards(
+    html: string,
+    requestedGenre?: string,
+    sort = ''
+  ): MangaItem[] {
     const $ = load(html);
     const items: MangaItem[] = [];
     const seen = new Set<string>();
 
-    $('#hot_book .item, #book_list .item').each((_i, el) => {
+    const cardNodes =
+      sort === 'latest'
+        ? [...$('#book_list .item').toArray(), ...$('#hot_book .item').toArray()]
+        : $('#hot_book .item, #book_list .item').toArray();
+
+    for (const el of cardNodes) {
       const card = $(el);
       const link = card.find('.title a, h3 a, a[href*="/manga/"]').first();
       const slug = parseMangaKatanaSlugFromHref(link.attr('href'));
-      if (!slug) return;
+      if (!slug) continue;
       const id = `mk-${slug}`;
-      if (seen.has(id)) return;
+      if (seen.has(id)) continue;
 
       const imgEl = card.find('img').first();
       const sourceEl = card.find('source[srcset]').first();
       const rawImg = pickElementImageUrl(imgEl, MANGAKATANA_ORIGIN, sourceEl);
       const cover = wrapMangaImageUrl(rawImg, `${MANGAKATANA_ORIGIN}/`);
-      if (!cover) return;
+      if (!cover) continue;
 
       const titleText =
-        cleanText(card.find('.title a, h3 a').first().text()) ||
-        cleanText(link.text());
-      if (!titleText) return;
+        stripProviderBranding(card.find('.title a, h3 a').first().text()) ||
+        stripProviderBranding(link.text());
+      if (!titleText) continue;
+
+      const recentChapters: MangaChapter[] = [];
+      const seenChapters = new Set<string>();
+      const updateTimes = card.find('.chapters .update_time');
+      const fallbackDate = cleanText(card.find('.date').first().text()) || undefined;
+
+      card.find('.chapters .chapter a[href*="/manga/"]').each((idx, chapEl) => {
+        if (recentChapters.length >= 3) return false;
+        const abs = resolveAbsUrl($(chapEl).attr('href'), MANGAKATANA_ORIGIN);
+        if (!abs) return;
+        let chapSlug = '';
+        let chapSeg = '';
+        try {
+          const parsed = new URL(abs);
+          if (parsed.origin !== MANGAKATANA_ORIGIN) return;
+          const match = /^\/manga\/([a-z0-9._-]+)\/([a-z0-9._-]+)(?:\/)?$/i.exec(parsed.pathname);
+          if (!match) return;
+          chapSlug = match[1].toLowerCase();
+          chapSeg = match[2].toLowerCase();
+        } catch {
+          return;
+        }
+        if (
+          chapSlug !== slug ||
+          !isSafeSegment(chapSlug, STRICT_SLUG_RE) ||
+          !isSafeSegment(chapSeg, STRICT_SLUG_RE)
+        ) {
+          return;
+        }
+
+        const chapId = `mkchap-${slug}--${chapSeg}`;
+        if (seenChapters.has(chapId)) return;
+        seenChapters.add(chapId);
+
+        const rawLabel = stripProviderBranding($(chapEl).text());
+        const parsedNumber = extractChapterNumber(rawLabel, chapSeg);
+        const number = Number.isFinite(parsedNumber)
+          ? parsedNumber
+          : recentChapters.length + 1;
+        const chapterLabel = Number.isFinite(parsedNumber)
+          ? `Chapter ${parsedNumber}`
+          : rawLabel || `Chapter ${recentChapters.length + 1}`;
+        const chapTitle = rawLabel || chapterLabel;
+        const publishedAt =
+          cleanText(updateTimes.eq(idx).text()) || (idx === 0 ? fallbackDate || '' : '');
+
+        recentChapters.push({
+          id: chapId,
+          title: chapTitle,
+          number,
+          chapterLabel,
+          ...(publishedAt ? { publishedAt } : {}),
+        });
+      });
 
       const latestChapter =
-        cleanText(card.find('.chapter a, .chapters a').first().text()) || undefined;
+        recentChapters[0]?.chapterLabel ||
+        stripProviderBranding(card.find('.chapter a, .chapters a').first().text()) ||
+        undefined;
+      const updatedAt = recentChapters[0]?.publishedAt || fallbackDate;
 
       const genres = card
         .find('.genres a')
@@ -675,16 +763,20 @@ export function createMangaProviders(deps: MangaProviderDeps) {
         status,
         description: `Read ${titleText} chapters online in HD.`,
         latestChapter,
+        ...(recentChapters.length > 0 ? { recentChapters } : {}),
+        ...(updatedAt ? { updatedAt } : {}),
         source: 'mangakatana',
       });
-    });
+    }
 
     return items;
   }
 
   function parseMangaKatanaDetailHtml(html: string, slug: string): MangaDetailResult | null {
     const $ = load(html);
-    const title = cleanText($('.info h1').first().text()) || cleanText($('h1').first().text());
+    const title =
+      stripProviderBranding($('.info h1').first().text()) ||
+      stripProviderBranding($('h1').first().text());
     if (!title) return null;
 
     const imgEl = $('.cover img, .media img').first();
@@ -692,8 +784,7 @@ export function createMangaProviders(deps: MangaProviderDeps) {
     const rawCover = pickElementImageUrl(imgEl, MANGAKATANA_ORIGIN, sourceEl);
     const cover = wrapMangaImageUrl(rawCover, `${MANGAKATANA_ORIGIN}/`);
 
-    const description =
-      cleanText($('.summary p').first().text()) || `Read ${title} chapters online in HD.`;
+    const description = sanitizeDescription($('.summary p').first().text(), title);
 
     const genreSet = new Set<string>();
     $('.info .genres a').each((_i, el) => {
@@ -712,6 +803,7 @@ export function createMangaProviders(deps: MangaProviderDeps) {
       let chapSeg = '';
       try {
         const parsed = new URL(abs);
+        if (parsed.origin !== MANGAKATANA_ORIGIN) return;
         const match = /^\/manga\/([a-z0-9._-]+)\/([a-z0-9._-]+)(?:\/)?$/i.exec(parsed.pathname);
         if (!match) return;
         chapSeg = match[2].toLowerCase();
@@ -724,7 +816,7 @@ export function createMangaProviders(deps: MangaProviderDeps) {
       if (seenChapters.has(id)) return;
       seenChapters.add(id);
 
-      const rawLabel = cleanText($(el).text()) || `Chapter ${idx + 1}`;
+      const rawLabel = stripProviderBranding($(el).text()) || `Chapter ${idx + 1}`;
       const parsedNumber = extractChapterNumber(rawLabel, chapSeg);
       const chapterLabel = Number.isFinite(parsedNumber)
         ? `Chapter ${parsedNumber}`
@@ -760,7 +852,21 @@ export function createMangaProviders(deps: MangaProviderDeps) {
     return { manga, chapters };
   }
 
-  async function searchMangaKatana(query: string, genre: string): Promise<MangaItem[]> {
+  function toMangaKatanaCatalogItem(detail: MangaDetailResult): MangaItem {
+    const { chapters, ...rest } = detail.manga;
+    const recentChapters =
+      Array.isArray(chapters) && chapters.length > 0 ? [...chapters].slice(-3).reverse() : [];
+    return {
+      ...rest,
+      ...(recentChapters.length > 0 ? { recentChapters } : {}),
+    };
+  }
+
+  async function searchMangaKatana(
+    query: string,
+    genre = '',
+    sort = ''
+  ): Promise<MangaItem[]> {
     let url = `${MANGAKATANA_ORIGIN}/`;
     if (query) {
       url = `${MANGAKATANA_ORIGIN}/?search=${encodeURIComponent(query)}&search_by=book_name`;
@@ -776,10 +882,10 @@ export function createMangaProviders(deps: MangaProviderDeps) {
     const redirectSlug = parseMangaKatanaSlugFromHref(res.finalUrl);
     if (redirectSlug) {
       const detail = parseMangaKatanaDetailHtml(res.html, redirectSlug);
-      if (detail) return [detail.manga];
+      if (detail) return [toMangaKatanaCatalogItem(detail)];
     }
 
-    const items = parseMangaKatanaCards(res.html, genre || undefined);
+    const items = parseMangaKatanaCards(res.html, genre || undefined, sort);
     if (items.length > 0) return items;
 
     // Fallback check if HTML rendered a detail page via canonical/og:url
@@ -789,7 +895,7 @@ export function createMangaProviders(deps: MangaProviderDeps) {
     const metaSlug = parseMangaKatanaSlugFromHref(metaUrl);
     if (metaSlug && $('.info h1').length > 0) {
       const detail = parseMangaKatanaDetailHtml(res.html, metaSlug);
-      if (detail) return [detail.manga];
+      if (detail) return [toMangaKatanaCatalogItem(detail)];
     }
 
     return [];
@@ -872,9 +978,9 @@ export function createMangaProviders(deps: MangaProviderDeps) {
       const cover = wrapMangaImageUrl(rawImg, `${WEBTOONCLUB_ORIGIN}/`);
 
       const titleText =
-        cleanText(imgEl.attr('alt') || '') ||
-        cleanText(card.find('h2, h3, .font-semibold, .font-medium').first().text()) ||
-        cleanText(link.text());
+        stripProviderBranding(imgEl.attr('alt') || '') ||
+        stripProviderBranding(card.find('h2, h3, .font-semibold, .font-medium').first().text()) ||
+        stripProviderBranding(link.text());
       if (!titleText) return;
 
       const cardGenres = card
@@ -951,7 +1057,7 @@ export function createMangaProviders(deps: MangaProviderDeps) {
     }
 
     const $ = load(res.html);
-    const title = cleanText($('h1').first().text());
+    const title = stripProviderBranding($('h1').first().text());
     if (!title) return null;
 
     const genreSet = new Set<string>();
@@ -979,10 +1085,10 @@ export function createMangaProviders(deps: MangaProviderDeps) {
     );
     const cover = wrapMangaImageUrl(rawCover, `${WEBTOONCLUB_ORIGIN}/`);
 
-    const description =
-      cleanText($('p.whitespace-pre-line').first().text()) ||
-      cleanText($('p.leading-relaxed').first().text()) ||
-      `Read ${title} chapters online in HD.`;
+    const description = sanitizeDescription(
+      $('p.whitespace-pre-line').first().text() || $('p.leading-relaxed').first().text(),
+      title
+    );
 
     const rawChapters: RawChapterEntry[] = [];
     const seenSegs = new Set<string>();
@@ -1007,9 +1113,11 @@ export function createMangaProviders(deps: MangaProviderDeps) {
       if (!isSafeSegment(chapSeg, STRICT_SLUG_RE) || seenSegs.has(chapSeg)) return;
       seenSegs.add(chapSeg);
 
-      const firstSpan = cleanText(link.find('span').first().text());
+      const firstSpan = stripProviderBranding(link.find('span').first().text());
       const cleanedLabel =
-        firstSpan || cleanText(rawText.replace(/\d+p$/i, '')) || `Chapter ${chapSeg}`;
+        firstSpan ||
+        stripProviderBranding(rawText.replace(/\d+p$/i, '')) ||
+        `Chapter ${chapSeg}`;
       const parsedNumber = extractChapterNumber(cleanedLabel, `chapter-${chapSeg}`);
       const chapterLabel = Number.isFinite(parsedNumber)
         ? `Chapter ${parsedNumber}`

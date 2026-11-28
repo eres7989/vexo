@@ -2636,8 +2636,9 @@ app.get('/api/manga/catalog', async (req, res) => {
   const q = String(req.query.q || '').trim();
   const genre = String(req.query.genre || '').trim();
   const source = String(req.query.source || '').trim();
+  const sort = String(req.query.sort || '').trim();
   try {
-    const items = await getMangaCatalog(q, genre, source);
+    const items = await getMangaCatalog(q, genre, source, sort);
     res.json({ items });
   } catch {
     res.status(502).json({ error: 'Failed to load manga catalog', items: [] });

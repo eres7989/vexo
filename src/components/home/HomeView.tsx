@@ -136,7 +136,7 @@ export const HomeView: React.FC = () => {
           type="button"
           onClick={cycleFinish}
           title={`Glass Finish: ${glassFinish}`}
-          className="liquid-pill rounded-full px-3 py-1.5 text-xs font-medium flex items-center gap-1.5 cursor-pointer"
+          className="liquid-pill rounded-full px-3 py-1.5 min-h-[40px] sm:min-h-0 text-xs font-medium flex items-center gap-1.5 cursor-pointer"
         >
           <Sparkles className="w-3.5 h-3.5 text-emerald-300" />
           <span className="capitalize">{glassFinish}</span>
@@ -175,7 +175,7 @@ export const HomeView: React.FC = () => {
             key={pill.id}
             type="button"
             onClick={() => setFilter(pill.id)}
-            className={`px-4 py-1.5 rounded-full text-xs font-semibold transition cursor-pointer shrink-0 ${
+            className={`px-4 py-1.5 min-h-[40px] sm:min-h-0 inline-flex items-center justify-center rounded-full text-xs font-semibold transition cursor-pointer shrink-0 ${
               filter === pill.id
                 ? 'bg-white text-black shadow-md'
                 : 'liquid-pill text-white/80 hover:text-white'
@@ -206,7 +206,7 @@ export const HomeView: React.FC = () => {
               }}
               className={`${
                 chartTracks.length > 0 ? 'lg:col-span-7' : 'lg:col-span-12'
-              } relative rounded-[30px] overflow-hidden liquid-glass aspect-[16/11] sm:aspect-[16/9] lg:aspect-auto lg:min-h-[380px] shadow-2xl group select-none`}
+              } relative rounded-[30px] overflow-hidden liquid-glass aspect-[16/11] min-h-[280px] sm:min-h-0 sm:aspect-[16/9] lg:aspect-auto lg:min-h-[380px] shadow-2xl group select-none`}
             >
               <MediaImage
                 key={featuredTrack.id}
@@ -235,7 +235,7 @@ export const HomeView: React.FC = () => {
                         type="button"
                         aria-label="Previous featured song"
                         onClick={() => goToFeatured(safeFeaturedIndex - 1)}
-                        className="liquid-pill rounded-full w-8 h-8 flex items-center justify-center hover:bg-white/25 transition cursor-pointer"
+                        className="liquid-pill rounded-full w-10 h-10 md:w-8 md:h-8 flex items-center justify-center hover:bg-white/25 transition cursor-pointer"
                       >
                         <ChevronLeft className="w-4 h-4" />
                       </button>
@@ -243,7 +243,7 @@ export const HomeView: React.FC = () => {
                         type="button"
                         aria-label="Next featured song"
                         onClick={() => goToFeatured(safeFeaturedIndex + 1)}
-                        className="liquid-pill rounded-full w-8 h-8 flex items-center justify-center hover:bg-white/25 transition cursor-pointer"
+                        className="liquid-pill rounded-full w-10 h-10 md:w-8 md:h-8 flex items-center justify-center hover:bg-white/25 transition cursor-pointer"
                       >
                         <ChevronRight className="w-4 h-4" />
                       </button>
@@ -281,19 +281,23 @@ export const HomeView: React.FC = () => {
                     </div>
 
                     {featuredTracks.length > 1 && (
-                      <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-full liquid-glass shrink-0">
+                      <div className="flex items-center px-1.5 py-0.5 md:gap-1.5 md:px-2.5 md:py-1.5 rounded-full liquid-glass shrink-0">
                         {featuredTracks.map((item, idx) => (
                           <button
                             key={item.id}
                             type="button"
                             aria-label={`Show featured song ${idx + 1}: ${item.title}`}
                             onClick={() => goToFeatured(idx)}
-                            className={`h-1.5 rounded-full transition-all cursor-pointer ${
-                              idx === safeFeaturedIndex
-                                ? 'w-5 bg-white'
-                                : 'w-1.5 bg-white/40 hover:bg-white/70'
-                            }`}
-                          />
+                            className="p-1.5 md:p-0 flex items-center justify-center cursor-pointer"
+                          >
+                            <span
+                              className={`block h-1.5 rounded-full transition-all ${
+                                idx === safeFeaturedIndex
+                                  ? 'w-5 bg-white'
+                                  : 'w-1.5 bg-white/40 hover:bg-white/70'
+                              }`}
+                            />
+                          </button>
                         ))}
                       </div>
                     )}
@@ -318,7 +322,7 @@ export const HomeView: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setTab('music')}
-                  className="text-xs text-white/65 hover:text-white cursor-pointer"
+                  className="text-xs text-white/65 hover:text-white cursor-pointer min-h-[40px] sm:min-h-0 inline-flex items-center"
                 >
                   Open Music Hub
                 </button>
@@ -364,28 +368,28 @@ export const HomeView: React.FC = () => {
           <div className="flex items-center justify-between gap-3">
             <h3 className="text-xl font-bold tracking-tight">Latest Hits</h3>
             <div className="flex items-center gap-2">
-              <div className="hidden md:flex items-center gap-2">
+              <div className="flex items-center gap-2">
                 <button
                   type="button"
                   onClick={() => setSearchOpen(true)}
                   aria-label="Voice or text search"
-                  className="w-9 h-9 rounded-full liquid-pill flex items-center justify-center hover:scale-105 transition cursor-pointer"
+                  className="w-10 h-10 md:w-9 md:h-9 rounded-full liquid-pill flex items-center justify-center hover:scale-105 transition cursor-pointer"
                 >
-                  <Mic className="w-3.5 h-3.5" />
+                  <Mic className="w-4 h-4 md:w-3.5 md:h-3.5" />
                 </button>
                 <button
                   type="button"
                   onClick={handleShuffleAll}
                   aria-label="Shuffle mix"
-                  className="w-9 h-9 rounded-full liquid-pill flex items-center justify-center hover:scale-105 transition cursor-pointer"
+                  className="w-10 h-10 md:w-9 md:h-9 rounded-full liquid-pill flex items-center justify-center hover:scale-105 transition cursor-pointer"
                 >
-                  <Shuffle className="w-3.5 h-3.5" />
+                  <Shuffle className="w-4 h-4 md:w-3.5 md:h-3.5" />
                 </button>
               </div>
               <button
                 type="button"
                 onClick={() => setTab('music')}
-                className="text-xs text-white/65 hover:text-white cursor-pointer"
+                className="text-xs text-white/65 hover:text-white cursor-pointer min-h-[40px] sm:min-h-0 inline-flex items-center"
               >
                 See all
               </button>
@@ -424,26 +428,6 @@ export const HomeView: React.FC = () => {
                   <p className="text-xs text-white/60 truncate">{track.artist}</p>
                 </button>
               ))}
-            </div>
-
-            {/* Mobile right-edge quick floating action circles (BeatWave style) */}
-            <div className="flex md:hidden flex-col gap-2.5 absolute right-1.5 top-8 z-10">
-              <button
-                type="button"
-                onClick={() => setSearchOpen(true)}
-                aria-label="Voice or text search"
-                className="w-11 h-11 rounded-full liquid-glass-strong flex items-center justify-center hover:scale-105 transition cursor-pointer shadow-xl"
-              >
-                <Mic className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                onClick={handleShuffleAll}
-                aria-label="Shuffle mix"
-                className="w-11 h-11 rounded-full liquid-glass-strong flex items-center justify-center hover:scale-105 transition cursor-pointer shadow-xl"
-              >
-                <Shuffle className="w-4 h-4" />
-              </button>
             </div>
           </div>
         </section>
@@ -516,7 +500,7 @@ export const HomeView: React.FC = () => {
             <button
               type="button"
               onClick={() => setTab('cinema')}
-              className="text-xs text-white/65 hover:text-white cursor-pointer"
+              className="text-xs text-white/65 hover:text-white cursor-pointer min-h-[40px] sm:min-h-0 inline-flex items-center"
             >
               Open Watch Hub
             </button>
@@ -562,7 +546,7 @@ export const HomeView: React.FC = () => {
             <button
               type="button"
               onClick={() => setTab('games')}
-              className="text-xs text-white/65 hover:text-white cursor-pointer"
+              className="text-xs text-white/65 hover:text-white cursor-pointer min-h-[40px] sm:min-h-0 inline-flex items-center"
             >
               See all ({games.length})
             </button>

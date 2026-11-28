@@ -753,7 +753,7 @@ export const LibraryView: React.FC = () => {
               onClick={() => void removeHistoryItem(entry.id)}
               aria-label={`Remove ${entry.title} from history`}
               title="Remove from history"
-              className="w-8 h-8 rounded-full bg-white/10 hover:bg-rose-500/25 text-white/70 hover:text-rose-200 flex items-center justify-center transition cursor-pointer"
+              className="w-10 h-10 sm:w-8 sm:h-8 rounded-full bg-white/10 hover:bg-rose-500/25 text-white/70 hover:text-rose-200 flex items-center justify-center transition cursor-pointer"
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -837,7 +837,7 @@ export const LibraryView: React.FC = () => {
                 episodeNumber: entry.episodeNumber,
               })
             }
-            className="liquid-pill px-3 py-1.5 text-xs font-semibold text-white flex items-center gap-1.5 hover:bg-white/20 transition cursor-pointer shrink-0"
+            className="liquid-pill px-3 py-1.5 min-h-[38px] sm:min-h-0 text-xs font-semibold text-white flex items-center gap-1.5 hover:bg-white/20 transition cursor-pointer shrink-0"
           >
             <Play className="w-3 h-3 fill-current" />
             <span className="hidden sm:inline">
@@ -876,7 +876,7 @@ export const LibraryView: React.FC = () => {
         type="button"
         onClick={() => handlePlayAllPlaylist(playlist)}
         aria-label={`Play all tracks in ${playlist.name}`}
-        className="liquid-pill px-3 py-1.5 text-xs font-semibold text-white flex items-center gap-1.5 hover:bg-white/20 transition cursor-pointer shrink-0"
+        className="liquid-pill px-3 py-1.5 min-h-[38px] sm:min-h-0 text-xs font-semibold text-white flex items-center gap-1.5 hover:bg-white/20 transition cursor-pointer shrink-0"
       >
         <Play className="w-3 h-3 fill-current text-emerald-300" />
         <span>Play All</span>
@@ -923,7 +923,7 @@ export const LibraryView: React.FC = () => {
           onClick={() => void toggleFavorite(fav.item, fav.kind)}
           aria-label={`Remove ${meta.title} from favorites`}
           title="Unfavorite"
-          className="w-8 h-8 rounded-full bg-white/10 hover:bg-rose-500/25 text-rose-300 flex items-center justify-center transition cursor-pointer shrink-0"
+          className="w-10 h-10 sm:w-8 sm:h-8 rounded-full bg-white/10 hover:bg-rose-500/25 text-rose-300 flex items-center justify-center transition cursor-pointer shrink-0"
         >
           <HeartOff className="w-3.5 h-3.5" />
         </button>
@@ -968,7 +968,7 @@ export const LibraryView: React.FC = () => {
           <button
             type="button"
             onClick={() => launchEntry(entry.kind, entry.item)}
-            className="liquid-pill px-2.5 py-1.5 text-xs font-semibold text-white flex items-center gap-1 hover:bg-white/20 transition cursor-pointer"
+            className="liquid-pill px-2.5 py-1.5 min-h-[38px] sm:min-h-0 text-xs font-semibold text-white flex items-center gap-1 hover:bg-white/20 transition cursor-pointer"
           >
             <Play className="w-3 h-3 fill-current text-emerald-300" />
             {!compact && <span>Play</span>}
@@ -979,7 +979,7 @@ export const LibraryView: React.FC = () => {
           onClick={() => handleRedownload(entry)}
           aria-label={`Re-download ${entry.title}`}
           title="Re-download"
-          className="liquid-pill px-2.5 py-1.5 text-xs font-semibold text-white flex items-center gap-1 hover:bg-white/20 transition cursor-pointer"
+          className="liquid-pill px-2.5 py-1.5 min-h-[38px] sm:min-h-0 text-xs font-semibold text-white flex items-center gap-1 hover:bg-white/20 transition cursor-pointer"
         >
           {entry.downloadUrl.startsWith('magnet:') ? (
             <ExternalLink className="w-3 h-3 text-sky-300" />
@@ -994,7 +994,7 @@ export const LibraryView: React.FC = () => {
             onClick={() => void removeDownloadEntry(entry.id)}
             aria-label={`Remove ${entry.title} from downloads`}
             title="Remove download record"
-            className="w-8 h-8 rounded-full bg-white/10 hover:bg-rose-500/25 text-white/70 hover:text-rose-200 flex items-center justify-center transition cursor-pointer"
+            className="w-10 h-10 sm:w-8 sm:h-8 rounded-full bg-white/10 hover:bg-rose-500/25 text-white/70 hover:text-rose-200 flex items-center justify-center transition cursor-pointer"
           >
             <X className="w-3.5 h-3.5" />
           </button>
@@ -1017,7 +1017,7 @@ export const LibraryView: React.FC = () => {
             type="button"
             onClick={() => void handleScanLocal()}
             disabled={scanningLocal}
-            className="liquid-pill px-3.5 py-1.5 text-xs font-semibold flex items-center gap-1.5 text-white hover:bg-white/20 transition cursor-pointer disabled:opacity-60"
+            className="liquid-pill px-3.5 py-1.5 min-h-[38px] sm:min-h-0 text-xs font-semibold flex items-center gap-1.5 text-white hover:bg-white/20 transition cursor-pointer disabled:opacity-60"
           >
             <FolderSync className={`w-3.5 h-3.5 text-sky-300 ${scanningLocal ? 'animate-spin' : ''}`} />
             {scanningLocal ? 'Scanning...' : 'Scan PC Folders'}
@@ -1026,7 +1026,7 @@ export const LibraryView: React.FC = () => {
             <button
               type="button"
               onClick={() => setActiveSection('local')}
-              className="text-xs font-semibold text-white/75 hover:text-white transition cursor-pointer"
+              className="text-xs font-semibold text-white/75 hover:text-white transition cursor-pointer min-h-[38px] sm:min-h-0 inline-flex items-center"
             >
               View all →
             </button>
@@ -1116,7 +1116,7 @@ export const LibraryView: React.FC = () => {
           <button
             type="button"
             onClick={() => (cloudUser ? void syncCloudNow() : setSettingsOpen(true))}
-            className="liquid-pill px-3.5 py-2 text-xs font-semibold text-white flex items-center gap-1.5 hover:bg-white/20 transition cursor-pointer"
+            className="liquid-pill px-3.5 py-2 min-h-[38px] sm:min-h-0 text-xs font-semibold text-white flex items-center gap-1.5 hover:bg-white/20 transition cursor-pointer"
           >
             <Cloud className={`w-3.5 h-3.5 ${cloudUser ? 'text-emerald-400' : 'text-white/70'} ${cloudSyncing ? 'animate-pulse' : ''}`} />
             <span>
@@ -1131,7 +1131,7 @@ export const LibraryView: React.FC = () => {
           <button
             type="button"
             onClick={() => openPlaylistModal(null)}
-            className="liquid-active-pill rounded-full px-3.5 py-2 text-xs font-bold text-white flex items-center gap-1.5 hover:brightness-110 transition cursor-pointer"
+            className="liquid-active-pill rounded-full px-3.5 py-2 min-h-[38px] sm:min-h-0 text-xs font-bold text-white flex items-center gap-1.5 hover:brightness-110 transition cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5 text-emerald-300" />
             <span>+ Playlist / Spotify</span>
@@ -1140,7 +1140,7 @@ export const LibraryView: React.FC = () => {
           <button
             type="button"
             onClick={() => void handleExportBackup()}
-            className="liquid-pill px-3.5 py-2 text-xs font-semibold text-white flex items-center gap-1.5 hover:bg-white/20 transition cursor-pointer"
+            className="liquid-pill px-3.5 py-2 min-h-[38px] sm:min-h-0 text-xs font-semibold text-white flex items-center gap-1.5 hover:bg-white/20 transition cursor-pointer"
           >
             <Download className="w-3.5 h-3.5 text-sky-300" />
             <span>Export Backup</span>
@@ -1149,7 +1149,7 @@ export const LibraryView: React.FC = () => {
           <button
             type="button"
             onClick={() => backupInputRef.current?.click()}
-            className="liquid-pill px-3.5 py-2 text-xs font-semibold text-white flex items-center gap-1.5 hover:bg-white/20 transition cursor-pointer"
+            className="liquid-pill px-3.5 py-2 min-h-[38px] sm:min-h-0 text-xs font-semibold text-white flex items-center gap-1.5 hover:bg-white/20 transition cursor-pointer"
           >
             <Upload className="w-3.5 h-3.5 text-violet-300" />
             <span>Import Backup</span>
@@ -1172,7 +1172,7 @@ export const LibraryView: React.FC = () => {
           <button
             type="button"
             onClick={() => setSettingsOpen(true)}
-            className="liquid-pill px-3.5 py-2 text-xs font-semibold text-white flex items-center gap-1.5 hover:bg-white/20 transition cursor-pointer"
+            className="liquid-pill px-3.5 py-2 min-h-[38px] sm:min-h-0 text-xs font-semibold text-white flex items-center gap-1.5 hover:bg-white/20 transition cursor-pointer"
           >
             <Settings className="w-3.5 h-3.5 text-white/80" />
             <span>Settings</span>
@@ -1197,7 +1197,7 @@ export const LibraryView: React.FC = () => {
             type="button"
             onClick={() => setNotice(null)}
             aria-label="Dismiss notification"
-            className="w-6 h-6 rounded-full hover:bg-white/15 flex items-center justify-center shrink-0 cursor-pointer"
+            className="w-9 h-9 sm:w-6 sm:h-6 rounded-full hover:bg-white/15 flex items-center justify-center shrink-0 cursor-pointer"
           >
             <X className="w-3.5 h-3.5" />
           </button>
@@ -1206,7 +1206,7 @@ export const LibraryView: React.FC = () => {
 
       {/* 2. Stats Summary Cards (5 clickable Liquid Glass KPI cards) */}
       <section aria-label="Library summary statistics" className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-        {kpiCards.map((card) => {
+        {kpiCards.map((card, index) => {
           const Icon = card.icon;
           const isActive = activeSection === card.section;
           return (
@@ -1215,6 +1215,8 @@ export const LibraryView: React.FC = () => {
               type="button"
               onClick={() => setActiveSection(card.section)}
               className={`liquid-glass glass-sheen rounded-[22px] p-4 text-left transition cursor-pointer min-w-0 ${
+                index === kpiCards.length - 1 ? 'col-span-2 sm:col-span-1' : ''
+              } ${
                 isActive
                   ? 'ring-2 ring-white/45 bg-white/15'
                   : 'hover:bg-white/12'
@@ -1242,7 +1244,7 @@ export const LibraryView: React.FC = () => {
         <div
           role="tablist"
           aria-label="Library sections"
-          className="flex flex-wrap items-center gap-2"
+          className="flex flex-nowrap sm:flex-wrap overflow-x-auto no-scrollbar items-center gap-2"
         >
           {SECTION_TABS.map((tab) => {
             const isActive = activeSection === tab.id;
@@ -1256,7 +1258,7 @@ export const LibraryView: React.FC = () => {
                 aria-selected={isActive}
                 type="button"
                 onClick={() => setActiveSection(tab.id)}
-                className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition cursor-pointer flex items-center gap-1.5 ${
+                className={`rounded-full px-3.5 py-1.5 min-h-[40px] sm:min-h-0 shrink-0 whitespace-nowrap text-xs font-semibold transition cursor-pointer flex items-center gap-1.5 ${
                   isActive
                     ? 'liquid-active-pill text-white'
                     : 'bg-white/8 text-white/70 hover:text-white hover:bg-white/15 border border-white/10'
@@ -1264,7 +1266,7 @@ export const LibraryView: React.FC = () => {
               >
                 <span>{label}</span>
                 {tab.id !== 'local' && countBadge && (
-                  <span className="px-1.5 py-0.2 rounded-full bg-white/15 text-[10px] font-bold text-white/90">
+                  <span className="px-1.5 py-0.5 rounded-full bg-white/15 text-[10px] font-bold text-white/90">
                     {countBadge}
                   </span>
                 )}
@@ -1288,7 +1290,7 @@ export const LibraryView: React.FC = () => {
                   key={pill.id}
                   type="button"
                   onClick={() => setLocalFilter(pill.id)}
-                  className={`rounded-full px-3 py-1 text-xs font-semibold transition cursor-pointer ${
+                  className={`rounded-full px-3 py-1 min-h-[38px] sm:min-h-0 text-xs font-semibold transition cursor-pointer ${
                     localFilter === pill.id
                       ? 'liquid-active-pill text-white'
                       : 'bg-white/8 text-white/70 hover:text-white hover:bg-white/15'
@@ -1305,7 +1307,7 @@ export const LibraryView: React.FC = () => {
                   key={pill.id}
                   type="button"
                   onClick={() => setMediaFilter(pill.id)}
-                  className={`rounded-full px-3 py-1 text-xs font-semibold transition cursor-pointer ${
+                  className={`rounded-full px-3 py-1 min-h-[38px] sm:min-h-0 text-xs font-semibold transition cursor-pointer ${
                     mediaFilter === pill.id
                       ? 'liquid-active-pill text-white'
                       : 'bg-white/8 text-white/70 hover:text-white hover:bg-white/15'
@@ -1329,14 +1331,14 @@ export const LibraryView: React.FC = () => {
                   : 'Search library items...'
               }
               aria-label="Filter active library section"
-              className="w-full bg-white/10 border border-white/15 rounded-full pl-9 pr-8 py-1.5 text-xs text-white outline-none placeholder:text-white/45 focus:border-white/35 transition"
+              className="w-full bg-white/10 border border-white/15 rounded-full pl-9 pr-9 sm:pr-8 py-2 sm:py-1.5 text-xs text-white outline-none placeholder:text-white/45 focus:border-white/35 transition"
             />
             {searchQuery && (
               <button
                 type="button"
                 onClick={() => setSearchQuery('')}
                 aria-label="Clear library search"
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-white/55 hover:text-white cursor-pointer"
+                className="w-8 h-8 sm:w-auto sm:h-auto flex items-center justify-center absolute right-1 sm:right-2.5 top-1/2 -translate-y-1/2 text-white/55 hover:text-white cursor-pointer"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
@@ -1362,7 +1364,7 @@ export const LibraryView: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setActiveSection('history')}
-                  className="text-xs font-semibold text-white/75 hover:text-white transition cursor-pointer"
+                  className="text-xs font-semibold text-white/75 hover:text-white transition cursor-pointer min-h-[38px] sm:min-h-0 inline-flex items-center"
                 >
                   View all →
                 </button>
@@ -1380,28 +1382,28 @@ export const LibraryView: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => setTab('music')}
-                    className="liquid-pill px-3 py-1.5 text-xs font-semibold text-white cursor-pointer"
+                    className="liquid-pill px-3 py-1.5 min-h-[38px] sm:min-h-0 text-xs font-semibold text-white cursor-pointer"
                   >
                     Explore Music
                   </button>
                   <button
                     type="button"
                     onClick={() => setTab('cinema')}
-                    className="liquid-pill px-3 py-1.5 text-xs font-semibold text-white cursor-pointer"
+                    className="liquid-pill px-3 py-1.5 min-h-[38px] sm:min-h-0 text-xs font-semibold text-white cursor-pointer"
                   >
                     Movies & TV
                   </button>
                   <button
                     type="button"
                     onClick={() => setTab('anime')}
-                    className="liquid-pill px-3 py-1.5 text-xs font-semibold text-white cursor-pointer"
+                    className="liquid-pill px-3 py-1.5 min-h-[38px] sm:min-h-0 text-xs font-semibold text-white cursor-pointer"
                   >
                     Anime
                   </button>
                   <button
                     type="button"
                     onClick={() => setTab('games')}
-                    className="liquid-pill px-3 py-1.5 text-xs font-semibold text-white cursor-pointer"
+                    className="liquid-pill px-3 py-1.5 min-h-[38px] sm:min-h-0 text-xs font-semibold text-white cursor-pointer"
                   >
                     Games
                   </button>
@@ -1425,7 +1427,7 @@ export const LibraryView: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setActiveSection('most-played')}
-                  className="text-xs font-semibold text-white/75 hover:text-white transition cursor-pointer"
+                  className="text-xs font-semibold text-white/75 hover:text-white transition cursor-pointer min-h-[38px] sm:min-h-0 inline-flex items-center"
                 >
                   View all →
                 </button>
@@ -1458,7 +1460,7 @@ export const LibraryView: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => openPlaylistModal(null)}
-                  className="liquid-pill px-3 py-1.5 text-xs font-semibold text-white flex items-center gap-1.5 hover:bg-white/20 transition cursor-pointer"
+                  className="liquid-pill px-3 py-1.5 min-h-[38px] sm:min-h-0 text-xs font-semibold text-white flex items-center gap-1.5 hover:bg-white/20 transition cursor-pointer"
                 >
                   <Plus className="w-3.5 h-3.5 text-emerald-300" />
                   Create / Import Spotify
@@ -1467,7 +1469,7 @@ export const LibraryView: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => setActiveSection('playlists')}
-                    className="text-xs font-semibold text-white/75 hover:text-white transition cursor-pointer"
+                    className="text-xs font-semibold text-white/75 hover:text-white transition cursor-pointer min-h-[38px] sm:min-h-0 inline-flex items-center"
                   >
                     View all →
                   </button>
@@ -1485,7 +1487,7 @@ export const LibraryView: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => openPlaylistModal(null)}
-                  className="liquid-pill px-3.5 py-1.5 text-xs font-semibold text-white cursor-pointer"
+                  className="liquid-pill px-3.5 py-1.5 min-h-[38px] sm:min-h-0 text-xs font-semibold text-white cursor-pointer"
                 >
                   + New Playlist
                 </button>
@@ -1508,7 +1510,7 @@ export const LibraryView: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setActiveSection('downloads')}
-                  className="text-xs font-semibold text-white/75 hover:text-white transition cursor-pointer"
+                  className="text-xs font-semibold text-white/75 hover:text-white transition cursor-pointer min-h-[38px] sm:min-h-0 inline-flex items-center"
                 >
                   View all →
                 </button>
@@ -1533,7 +1535,7 @@ export const LibraryView: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setActiveSection('playlists')}
-                  className="text-xs font-semibold text-white/75 hover:text-white transition cursor-pointer"
+                  className="text-xs font-semibold text-white/75 hover:text-white transition cursor-pointer min-h-[38px] sm:min-h-0 inline-flex items-center"
                 >
                   View all →
                 </button>
@@ -1585,13 +1587,13 @@ export const LibraryView: React.FC = () => {
                 <div className="space-y-4 pt-2 border-t border-white/10">
                   <div>
                     <p className="text-[11px] text-white/60 mb-1.5">Glass Finish</p>
-                    <div className="grid grid-cols-4 gap-2">
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                       {(['adaptive', 'clear', 'obsidian', 'sand'] as GlassFinish[]).map((finish) => (
                         <button
                           key={finish}
                           type="button"
                           onClick={() => setGlassFinish(finish)}
-                          className={`py-1.5 rounded-full text-xs font-semibold capitalize cursor-pointer transition ${
+                          className={`py-1.5 min-h-[38px] sm:min-h-0 rounded-full text-xs font-semibold capitalize cursor-pointer transition ${
                             glassFinish === finish
                               ? 'bg-white text-black shadow-md'
                               : 'bg-white/10 text-white/80 hover:bg-white/15'
@@ -1612,7 +1614,7 @@ export const LibraryView: React.FC = () => {
                             key={style}
                             type="button"
                             onClick={() => setSeekBarStyle(style)}
-                            className={`py-1.5 rounded-full text-xs font-semibold capitalize cursor-pointer transition ${
+                            className={`py-1.5 min-h-[38px] sm:min-h-0 rounded-full text-xs font-semibold capitalize cursor-pointer transition ${
                               seekBarStyle === style
                                 ? 'bg-white text-black shadow-md'
                                 : 'bg-white/10 text-white/80 hover:bg-white/15'
@@ -1632,7 +1634,7 @@ export const LibraryView: React.FC = () => {
                             key={vis}
                             type="button"
                             onClick={() => setVisualizerStyle(vis)}
-                            className={`py-1.5 rounded-full text-xs font-semibold capitalize cursor-pointer transition ${
+                            className={`py-1.5 min-h-[38px] sm:min-h-0 rounded-full text-xs font-semibold capitalize cursor-pointer transition ${
                               visualizerStyle === vis
                                 ? 'bg-white text-black shadow-md'
                                 : 'bg-white/10 text-white/80 hover:bg-white/15'
@@ -1675,14 +1677,14 @@ export const LibraryView: React.FC = () => {
                         setConfirmClearHistory(false);
                         setNotice({ tone: 'info', message: 'Library history cleared.' });
                       }}
-                      className="rounded-full px-3.5 py-1.5 text-xs font-bold bg-rose-500 text-white hover:bg-rose-400 transition cursor-pointer"
+                      className="rounded-full px-3.5 py-1.5 min-h-[38px] sm:min-h-0 text-xs font-bold bg-rose-500 text-white hover:bg-rose-400 transition cursor-pointer"
                     >
                       Confirm Clear?
                     </button>
                     <button
                       type="button"
                       onClick={() => setConfirmClearHistory(false)}
-                      className="liquid-pill px-3 py-1.5 text-xs font-semibold text-white/80 hover:text-white cursor-pointer"
+                      className="liquid-pill px-3 py-1.5 min-h-[38px] sm:min-h-0 text-xs font-semibold text-white/80 hover:text-white cursor-pointer"
                     >
                       Cancel
                     </button>
@@ -1691,7 +1693,7 @@ export const LibraryView: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => setConfirmClearHistory(true)}
-                    className="liquid-pill px-3.5 py-1.5 text-xs font-semibold text-rose-200 hover:bg-rose-500/20 flex items-center gap-1.5 transition cursor-pointer"
+                    className="liquid-pill px-3.5 py-1.5 min-h-[38px] sm:min-h-0 text-xs font-semibold text-rose-200 hover:bg-rose-500/20 flex items-center gap-1.5 transition cursor-pointer"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                     Clear History
@@ -1758,7 +1760,7 @@ export const LibraryView: React.FC = () => {
               <button
                 type="button"
                 onClick={() => openPlaylistModal(null)}
-                className="liquid-active-pill rounded-full px-3.5 py-1.5 text-xs font-bold text-white flex items-center gap-1.5 cursor-pointer"
+                className="liquid-active-pill rounded-full px-3.5 py-1.5 min-h-[38px] sm:min-h-0 text-xs font-bold text-white flex items-center gap-1.5 cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5 text-emerald-300" />
                 + New / Import Spotify
@@ -1798,7 +1800,7 @@ export const LibraryView: React.FC = () => {
                     void playTrack(likedMusicTracks[0], likedMusicTracks);
                     setPlayerOpen(true);
                   }}
-                  className="liquid-pill px-3.5 py-1.5 text-xs font-semibold text-white flex items-center gap-1.5 hover:bg-white/20 transition cursor-pointer"
+                  className="liquid-pill px-3.5 py-1.5 min-h-[38px] sm:min-h-0 text-xs font-semibold text-white flex items-center gap-1.5 hover:bg-white/20 transition cursor-pointer"
                 >
                   <Play className="w-3.5 h-3.5 fill-current text-emerald-300" />
                   Play All Liked Songs ({likedMusicTracks.length})
@@ -1845,14 +1847,14 @@ export const LibraryView: React.FC = () => {
                         setConfirmClearDownloads(false);
                         setNotice({ tone: 'info', message: 'Download history cleared.' });
                       }}
-                      className="rounded-full px-3.5 py-1.5 text-xs font-bold bg-rose-500 text-white hover:bg-rose-400 transition cursor-pointer"
+                      className="rounded-full px-3.5 py-1.5 min-h-[38px] sm:min-h-0 text-xs font-bold bg-rose-500 text-white hover:bg-rose-400 transition cursor-pointer"
                     >
                       Confirm Clear?
                     </button>
                     <button
                       type="button"
                       onClick={() => setConfirmClearDownloads(false)}
-                      className="liquid-pill px-3 py-1.5 text-xs font-semibold text-white/80 hover:text-white cursor-pointer"
+                      className="liquid-pill px-3 py-1.5 min-h-[38px] sm:min-h-0 text-xs font-semibold text-white/80 hover:text-white cursor-pointer"
                     >
                       Cancel
                     </button>
@@ -1861,7 +1863,7 @@ export const LibraryView: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => setConfirmClearDownloads(true)}
-                    className="liquid-pill px-3.5 py-1.5 text-xs font-semibold text-rose-200 hover:bg-rose-500/20 flex items-center gap-1.5 transition cursor-pointer"
+                    className="liquid-pill px-3.5 py-1.5 min-h-[38px] sm:min-h-0 text-xs font-semibold text-rose-200 hover:bg-rose-500/20 flex items-center gap-1.5 transition cursor-pointer"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                     Clear Downloads
@@ -1935,7 +1937,7 @@ export const LibraryView: React.FC = () => {
                               onClick={() => openPlaylistModal(track)}
                               aria-label={`Add ${track.title} to playlist`}
                               title="Add to playlist"
-                              className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 text-white/80 hover:text-white flex items-center justify-center transition cursor-pointer"
+                              className="w-10 h-10 sm:w-8 sm:h-8 rounded-full bg-white/10 hover:bg-white/20 text-white/80 hover:text-white flex items-center justify-center transition cursor-pointer"
                             >
                               <Plus className="w-3.5 h-3.5" />
                             </button>
@@ -1951,7 +1953,7 @@ export const LibraryView: React.FC = () => {
                               }}
                               aria-label={`Download ${track.title}`}
                               title="Download"
-                              className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 text-sky-300 flex items-center justify-center transition cursor-pointer"
+                              className="w-10 h-10 sm:w-8 sm:h-8 rounded-full bg-white/10 hover:bg-white/20 text-sky-300 flex items-center justify-center transition cursor-pointer"
                             >
                               <Download className="w-3.5 h-3.5" />
                             </button>
