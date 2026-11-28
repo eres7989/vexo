@@ -1,5 +1,4 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { getSavedAnonDropKey, setSavedAnonDropKey } from '../../lib/offlineStorage';
 import {
   Check,
   Cloud,
@@ -215,8 +214,6 @@ export const SettingsModal: React.FC = () => {
   const [scanDir, setScanDir] = useState('');
   const [isScanning, setIsScanning] = useState(false);
   const [scanStatus, setScanStatus] = useState<{ ok: boolean; msg: string } | null>(null);
-  const [anonKey, setAnonKey] = useState(() => getSavedAnonDropKey());
-  const [anonGenBusy, setAnonGenBusy] = useState(false);
 
   const resetTimerRef = useRef<number | null>(null);
   const profileTimerRef = useRef<number | null>(null);
@@ -468,48 +465,6 @@ export const SettingsModal: React.FC = () => {
               )}
             </form>
           ),
-      },
-      {
-        id: 'anondrop-cloud-key',
-        category: 'system',
-        categoryLabel: 'System & Settings',
-        title: 'Cloud Storage Key',
-        description: 'Personal key used when saving downloads to Cloud Storage across devices.',
-        keywords: 'cloud storage key upload downloads offline',
-        render: () => (
-          <div className="flex flex-wrap items-center gap-2 w-full">
-            <input
-              type="text"
-              value={anonKey}
-              onChange={(e) => {
-                setAnonKey(e.target.value);
-                setSavedAnonDropKey(e.target.value);
-              }}
-              placeholder="Auto-generated on first cloud upload"
-              className="flex-1 min-w-[180px] rounded-full bg-white/10 border border-white/15 px-3.5 py-1.5 text-xs text-white placeholder:text-white/40 focus:outline-none focus:border-white/40"
-            />
-            <button
-              type="button"
-              disabled={anonGenBusy}
-              onClick={async () => {
-                setAnonGenBusy(true);
-                try {
-                  const r = await fetch('/api/cloud/anondrop/register', { method: 'POST' });
-                  const d = (await r.json()) as { key?: string };
-                  if (d?.key) {
-                    setAnonKey(d.key);
-                    setSavedAnonDropKey(d.key);
-                  }
-                } finally {
-                  setAnonGenBusy(false);
-                }
-              }}
-              className="liquid-pill px-3.5 py-1.5 text-xs font-semibold text-white cursor-pointer disabled:opacity-50"
-            >
-              {anonGenBusy ? 'Generating...' : 'Generate Key'}
-            </button>
-          </div>
-        ),
       },
       {
         id: 'profile-name',

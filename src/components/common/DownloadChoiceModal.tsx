@@ -168,7 +168,7 @@ export const DownloadChoiceModal: React.FC<DownloadChoiceModalProps> = ({ target
             <div className="min-w-0 flex-1">
               <p className="text-sm font-bold text-white">Save to Cloud</p>
               <p className="text-xs text-white/60">
-                Uploads to your Cloud Storage key &amp; saves link in Library → Downloads.
+                Saves to your Cloud account &amp; Library → Downloads across devices.
               </p>
             </div>
           </button>
