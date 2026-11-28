@@ -91,6 +91,7 @@ const MiniPlayerPill: React.FC<MiniPlayerPillProps> = ({
 
 interface ProfileMenuProps {
   direction: 'down' | 'up';
+  hasMiniPlayer?: boolean;
   buttonClassName: string;
   iconClassName: string;
   activeTab: AppTab;
@@ -102,6 +103,7 @@ interface ProfileMenuProps {
 
 const ProfileMenu: React.FC<ProfileMenuProps> = ({
   direction,
+  hasMiniPlayer = false,
   buttonClassName,
   iconClassName,
   activeTab,
@@ -208,7 +210,11 @@ const ProfileMenu: React.FC<ProfileMenuProps> = ({
           role="menu"
           aria-label="Profile menu"
           className={`absolute right-0 w-64 z-50 ${
-            direction === 'down' ? 'top-full mt-2.5 origin-top-right' : 'bottom-full mb-2.5 origin-bottom-right'
+            direction === 'down'
+              ? 'top-full mt-2.5 origin-top-right'
+              : hasMiniPlayer
+              ? 'bottom-[calc(100%+84px)] origin-bottom-right max-h-[min(70dvh,320px)] overflow-y-auto'
+              : 'bottom-full mb-2.5 origin-bottom-right max-h-[min(70dvh,320px)] overflow-y-auto'
           }`}
         >
           <div className="liquid-glass-strong glass-sheen rounded-[22px] p-2 shadow-2xl border border-white/15">
@@ -439,6 +445,7 @@ export const FloatingDock: React.FC = () => {
             {/* Detached Circular Profile Glass Button */}
             <ProfileMenu
               direction="up"
+              hasMiniPlayer={Boolean(currentTrack)}
               buttonClassName="w-11 h-11 sm:w-12 sm:h-12 shrink-0 rounded-full liquid-chrome glass-sheen flex items-center justify-center text-white hover:scale-105 active:scale-95 transition-transform cursor-pointer"
               iconClassName="w-[18px] h-[18px]"
               activeTab={activeTab}

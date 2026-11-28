@@ -48,7 +48,12 @@ import {
   getTvSeriesCatalog,
   resolveTitleViaTorrentClaw,
 } from './torrentclaw.js';
-import { getWatchHubFeed } from './watchHub.js';
+import {
+  fetchCinemetaCatalogJson,
+  fetchITunesTopMovies,
+  fetchTvMazeShowsFallback,
+  getWatchHubFeed,
+} from './watchHub.js';
 import {
   getMangaCatalog,
   getMangaDetail,
@@ -1083,13 +1088,19 @@ async function fetchTMDB(url: string): Promise<any> {
   throw lastErr || new Error('TMDB request failed');
 }
 
-let cachedMovieCatalog: { items: any[]; builtAt: number } | null = null;
+let cachedMovieCatalog: { items: any[]; builtAt: number; degraded?: boolean } | null = null;
 const MOVIE_CATALOG_TTL = 15 * 60 * 1000;
+const DEGRADED_MOVIE_CATALOG_TTL = 30 * 1000;
 
 app.get('/api/movies/catalog', async (req, res) => {
   const q = String(req.query.q || '').trim();
 
-  if (!q && cachedMovieCatalog && Date.now() - cachedMovieCatalog.builtAt < MOVIE_CATALOG_TTL) {
+  if (
+    !q &&
+    cachedMovieCatalog &&
+    Date.now() - cachedMovieCatalog.builtAt <
+      (cachedMovieCatalog.degraded ? DEGRADED_MOVIE_CATALOG_TTL : MOVIE_CATALOG_TTL)
+  ) {
     res.setHeader('X-Cache', 'HIT');
     res.json({ items: cachedMovieCatalog.items });
     return;
@@ -1162,18 +1173,14 @@ app.get('/api/movies/catalog', async (req, res) => {
     const GENRE_QUERIES = new Set(['action', 'adventure', 'animation', 'comedy', 'crime', 'drama', 'fantasy', 'horror', 'mystery', 'romance', 'sci-fi', 'thriller']);
     const lowerQ = q.toLowerCase();
     const isTextSearch = Boolean(q) && !GENRE_QUERIES.has(lowerQ);
-    const cinemetaUrl = !q
-      ? 'https://v3-cinemeta.strem.io/catalog/movie/top.json'
+    const cinemetaPath = !q
+      ? '/catalog/movie/top.json'
       : GENRE_QUERIES.has(lowerQ)
-      ? `https://v3-cinemeta.strem.io/catalog/movie/top/genre=${encodeURIComponent(q)}.json`
-      : `https://v3-cinemeta.strem.io/catalog/movie/top/search=${encodeURIComponent(q)}.json`;
+      ? `/catalog/movie/top/genre=${encodeURIComponent(q)}.json`
+      : `/catalog/movie/top/search=${encodeURIComponent(q)}.json`;
 
-    const cr = await fetch(cinemetaUrl, {
-      headers: { 'User-Agent': 'SQUARE-Liquid-Glass/1.0', Accept: 'application/json' },
-      signal: AbortSignal.timeout(5500),
-    });
-    if (cr.ok) {
-      const cjson = (await cr.json()) as { metas?: any[] };
+    const cjson = await fetchCinemetaCatalogJson(cinemetaPath);
+    if (cjson) {
       const metas = (cjson.metas || []).filter((m) =>
         Boolean(m.poster && (isTextSearch ? m.id : m.moviedb_id))
       );
@@ -1239,17 +1246,33 @@ app.get('/api/movies/catalog', async (req, res) => {
     // fallback to TorrentClaw / archive.org below
   }
 
-  // Secondary fallback: TorrentClaw movie catalog before Internet Archive
+  // Secondary fallback: TorrentClaw + iTunes movie catalog before Internet Archive
   try {
-    const tcItems = await getMovieCatalogFallback({
-      q,
-      apiKey: req.header('x-torrentclaw-key'),
-    });
-    if (tcItems.length > 0) {
-      if (!q) {
-        cachedMovieCatalog = { items: tcItems, builtAt: Date.now() };
+    const [tcRes, itunesRes] = await Promise.allSettled([
+      getMovieCatalogFallback({
+        q,
+        apiKey: req.header('x-torrentclaw-key'),
+      }),
+      q ? Promise.resolve([]) : fetchITunesTopMovies(),
+    ]);
+    const combined: any[] = [];
+    const seenIds = new Set<string>();
+    const addUnique = (list: any[]) => {
+      for (const m of list) {
+        const key = String(m.title || '').toLowerCase().replace(/[^a-z0-9]/g, '') || m.id;
+        if (seenIds.has(key)) continue;
+        seenIds.add(key);
+        combined.push(m);
       }
-      res.json({ items: tcItems });
+    };
+    if (tcRes.status === 'fulfilled') addUnique(tcRes.value);
+    if (itunesRes.status === 'fulfilled') addUnique(itunesRes.value);
+
+    if (combined.length > 0) {
+      if (!q) {
+        cachedMovieCatalog = { items: combined, builtAt: Date.now(), degraded: true };
+      }
+      res.json({ items: combined });
       return;
     }
   } catch {
@@ -1442,6 +1465,19 @@ app.get('/api/tv/catalog', async (req, res) => {
   const apiKey = req.header('x-torrentclaw-key');
   try {
     const items = await getTvSeriesCatalog({ q, genre, apiKey });
+    if (!q && !genre && items.length < 6) {
+      const combinedTv = [...items];
+      const tvMaze = await fetchTvMazeShowsFallback();
+      const seen = new Set(combinedTv.map((s) => s.title.toLowerCase()));
+      for (const s of tvMaze) {
+        if (!seen.has(s.title.toLowerCase())) {
+          seen.add(s.title.toLowerCase());
+          combinedTv.push(s);
+        }
+      }
+      res.json({ items: combinedTv });
+      return;
+    }
     res.json({ items });
   } catch {
     res.json({ items: [] });

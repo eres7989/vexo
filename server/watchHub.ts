@@ -1,12 +1,20 @@
+import { load } from 'cheerio';
 import type { CinemaItem, CinemaSeasonInfo, VideoEpisode, WatchHubPayload } from '../src/types/media.js';
 import { getMovieCatalogFallback, getTvSeriesCatalog } from './torrentclaw.js';
 
 const WATCH_HUB_TTL_MS = 15 * 60 * 1000; // 15 minutes
-const FETCH_TIMEOUT_MS = 7000;
+const DEGRADED_WATCH_HUB_TTL_MS = 30 * 1000; // 30 seconds on fallback so full catalog recovers rapidly
+const FETCH_TIMEOUT_MS = 9500;
 
-const CINEMETA_BASE = 'https://v3-cinemeta.strem.io';
+export const CINEMETA_ORIGINS = [
+  'https://v3-cinemeta.strem.io',
+  'https://cinemeta-catalogs.strem.io/top',
+] as const;
 const ANILIST_GRAPHQL_URL = 'https://graphql.anilist.co';
-const USER_AGENT = 'SQUARE-Liquid-Glass/1.0';
+const ITUNES_TOP_MOVIES_URL = 'https://itunes.apple.com/us/rss/topmovies/limit=30/json';
+const TVMAZE_SHOWS_URL = 'https://api.tvmaze.com/shows?page=0';
+export const CINEMA_USER_AGENT =
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 const IMDB_ID_RE = /^tt\d{5,10}$/i;
 const DEFAULT_MOVIE_DESC = 'Streamable directly in Liquid Glass Cinema in high definition.';
 const DEFAULT_TV_DESC = 'Streamable directly in Liquid Glass Cinema.';
@@ -14,6 +22,7 @@ const DEFAULT_TV_DESC = 'Streamable directly in Liquid Glass Cinema.';
 interface WatchHubCacheEntry {
   payload: WatchHubPayload;
   builtAt: number;
+  degraded: boolean;
 }
 
 interface MappedCinemetaItem {
@@ -219,26 +228,180 @@ function sortMappedCinemetaItems(items: MappedCinemetaItem[]): MappedCinemetaIte
   });
 }
 
+function cleanPlainSummary(raw: unknown): string {
+  const val = typeof raw === 'string' ? raw.trim() : '';
+  if (!val) return '';
+  return load(val).text().replace(/\s+/g, ' ').trim();
+}
+
+function toSafeHttpImageUrl(raw: unknown): string {
+  const s = typeof raw === 'string' ? raw.trim() : '';
+  if (!s) return '';
+  try {
+    const parsed = new URL(s);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return '';
+    return parsed.toString();
+  } catch {
+    return '';
+  }
+}
+
+/** Fetch Cinemeta catalog across primary and mirror Stremio catalog origins. */
+export async function fetchCinemetaCatalogJson(catalogPath: string): Promise<{ metas?: any[] } | null> {
+  const normalizedPath = catalogPath.startsWith('/') ? catalogPath : `/${catalogPath}`;
+  const isSearchPath = normalizedPath.includes('/search=');
+  for (const origin of CINEMETA_ORIGINS) {
+    try {
+      const res = await fetch(`${origin}${normalizedPath}`, {
+        headers: {
+          'User-Agent': CINEMA_USER_AGENT,
+          Accept: 'application/json',
+        },
+        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+      });
+      if (!res.ok) {
+        await res.body?.cancel().catch(() => {});
+        continue;
+      }
+      const json = (await res.json()) as { metas?: any[] };
+      if (Array.isArray(json?.metas) && (json.metas.length > 0 || isSearchPath)) {
+        return json;
+      }
+    } catch {
+      // try next Cinemeta origin
+    }
+  }
+  return null;
+}
+
 async function fetchCinemetaCatalog(
   catalogPath: string,
   mediaType: 'movie' | 'tv'
 ): Promise<MappedCinemetaItem[]> {
-  const res = await fetch(`${CINEMETA_BASE}${catalogPath}`, {
-    headers: { 'User-Agent': USER_AGENT, Accept: 'application/json' },
-    signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-  });
-  if (!res.ok) {
-    await res.body?.cancel().catch(() => {});
-    return [];
-  }
-  const json = (await res.json()) as { metas?: any[] };
+  const json = await fetchCinemetaCatalogJson(catalogPath);
+  if (!json?.metas) return [];
   const mapped: MappedCinemetaItem[] = [];
-  for (const meta of json.metas || []) {
+  for (const meta of json.metas) {
     if (!meta?.poster || (!meta?.moviedb_id && !meta?.id)) continue;
     const entry = mapCinemetaMeta(meta, mediaType);
     if (entry) mapped.push(entry);
   }
   return sortMappedCinemetaItems(mapped);
+}
+
+/** Key-free public Apple iTunes Top Movies RSS fallback when Cinemeta is unreachable. */
+export async function fetchITunesTopMovies(): Promise<CinemaItem[]> {
+  try {
+    const res = await fetch(ITUNES_TOP_MOVIES_URL, {
+      headers: { 'User-Agent': CINEMA_USER_AGENT, Accept: 'application/json' },
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+    });
+    if (!res.ok) {
+      await res.body?.cancel().catch(() => {});
+      return [];
+    }
+    const json = (await res.json()) as { feed?: { entry?: any[] } };
+    const entries = Array.isArray(json?.feed?.entry) ? json.feed.entry : [];
+    const items: CinemaItem[] = [];
+
+    for (const entry of entries) {
+      const title = String(entry?.['im:name']?.label || '').trim();
+      if (!title) continue;
+      const images = Array.isArray(entry?.['im:image']) ? entry['im:image'] : [];
+      const bestImg = images[images.length - 1]?.label || images[0]?.label || '';
+      const poster = toSafeHttpImageUrl(
+        typeof bestImg === 'string'
+          ? bestImg.replace(/\/\d+x\d+bb\./i, '/1000x1000bb.')
+          : ''
+      );
+      if (!poster) continue;
+
+      const rawId = String(entry?.id?.attributes?.['im:id'] || '').trim() || normalizeTitleKey(title).replace(/\s+/g, '-');
+      const relDate = String(entry?.['im:releaseDate']?.label || '').slice(0, 4);
+      const yearNum = relDate && /^\d{4}$/.test(relDate) ? Number(relDate) : undefined;
+      const genreLabel = String(entry?.category?.attributes?.label || 'Cinema').trim();
+      const summary = cleanPlainSummary(entry?.summary?.label);
+
+      items.push({
+        id: `itunes-${rawId}`,
+        kind: 'movie',
+        mediaType: 'movie',
+        hasTorrents: true,
+        title,
+        subtitle: `${yearNum ? `${yearNum} • ` : ''}${genreLabel} • HD Stream`,
+        poster,
+        banner: poster,
+        year: yearNum,
+        rating: 'HD',
+        genres: [genreLabel, 'Featured'].filter((v, idx, arr) => v && arr.indexOf(v) === idx),
+        description: summary || DEFAULT_MOVIE_DESC,
+        source: 'tmdb',
+      });
+    }
+
+    return items;
+  } catch {
+    return [];
+  }
+}
+
+/** Key-free TVMaze shows fallback when Cinemeta TV + TorrentClaw return too few series. */
+export async function fetchTvMazeShowsFallback(): Promise<CinemaItem[]> {
+  try {
+    const res = await fetch(TVMAZE_SHOWS_URL, {
+      headers: { 'User-Agent': CINEMA_USER_AGENT, Accept: 'application/json' },
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+    });
+    if (!res.ok) {
+      await res.body?.cancel().catch(() => {});
+      return [];
+    }
+    const shows = (await res.json()) as any[];
+    if (!Array.isArray(shows)) return [];
+
+    const ranked = [...shows]
+      .filter((s) => Boolean(s?.name && (s?.image?.original || s?.image?.medium)))
+      .sort((a, b) => Number(b?.weight || 0) - Number(a?.weight || 0))
+      .slice(0, 24);
+
+    return ranked.map((s): CinemaItem => {
+      const imdbId =
+        typeof s?.externals?.imdb === 'string' && IMDB_ID_RE.test(s.externals.imdb)
+          ? s.externals.imdb
+          : undefined;
+      const poster = toSafeHttpImageUrl(s.image?.original || s.image?.medium);
+      const banner =
+        imdbId
+          ? `https://images.metahub.space/background/large/${imdbId}/img`
+          : poster;
+      const yearStr = String(s?.premiered || '').slice(0, 4);
+      const year = yearStr && /^\d{4}$/.test(yearStr) ? Number(yearStr) : undefined;
+      const ratingNum = Number(s?.rating?.average);
+      const rating = Number.isFinite(ratingNum) && ratingNum > 0 ? `${ratingNum.toFixed(1)} ★` : 'HD';
+      const genres = Array.isArray(s?.genres) && s.genres.length > 0 ? s.genres.slice(0, 3) : ['TV Series'];
+      const summary = cleanPlainSummary(s?.summary);
+
+      return {
+        id: imdbId ? `imdb-${imdbId}` : `tvmaze-${s.id}`,
+        imdbId,
+        kind: 'movie',
+        mediaType: 'tv',
+        hasTorrents: true,
+        title: String(s.name),
+        subtitle: `${year ? `${year} • ` : ''}${rating} • TV Series`,
+        poster,
+        banner,
+        logo: imdbId ? `https://images.metahub.space/logo/medium/${imdbId}/img` : undefined,
+        year,
+        rating,
+        genres,
+        description: summary || DEFAULT_TV_DESC,
+        source: 'tmdb',
+      };
+    });
+  } catch {
+    return [];
+  }
 }
 
 function selectHeroItems(candidates: MappedCinemetaItem[], count = 5): CinemaItem[] {
@@ -500,7 +663,7 @@ async function fetchAniListRail(mode: 'series' | 'movie'): Promise<CinemaItem[]>
   });
 }
 
-async function buildWatchHubPayload(): Promise<WatchHubPayload> {
+async function buildWatchHubPayload(): Promise<{ payload: WatchHubPayload; degraded: boolean }> {
   const [
     topMoviesRes,
     tcTvRes,
@@ -520,48 +683,86 @@ async function buildWatchHubPayload(): Promise<WatchHubPayload> {
   ]);
 
   const topMoviesMapped = topMoviesRes.status === 'fulfilled' ? topMoviesRes.value : [];
+  const usedMovieFallback = topMoviesMapped.length === 0;
 
   let hero: CinemaItem[] = [];
   let movies: CinemaItem[] = [];
   let top10: CinemaItem[] = [];
 
-  if (topMoviesMapped.length > 0) {
+  if (!usedMovieFallback) {
     hero = selectHeroItems(topMoviesMapped, 5);
     movies = topMoviesMapped.slice(0, 18).map((entry) => entry.item);
     top10 = selectTop10(topMoviesMapped, 10);
   } else {
-    try {
-      const fallbackMovies = await getMovieCatalogFallback({});
-      movies = fallbackMovies.slice(0, 18);
-      hero = fallbackMovies.filter((m) => Boolean(m.banner && m.description && m.year)).slice(0, 5);
-      if (hero.length === 0) hero = fallbackMovies.slice(0, 5);
-      top10 = fallbackMovies.filter((m) => Boolean(m.banner)).slice(0, 10);
-    } catch {
-      movies = [];
-      hero = [];
-      top10 = [];
-    }
+    const [tcFallback, itunesFallback] = await Promise.allSettled([
+      getMovieCatalogFallback({}),
+      fetchITunesTopMovies(),
+    ]);
+    const mergedFallback: CinemaItem[] = [];
+    const seenFallback = new Set<string>();
+    const appendItems = (list: CinemaItem[]) => {
+      for (const m of list) {
+        const key = normalizeTitleKey(m.title) || m.id;
+        if (seenFallback.has(key)) continue;
+        seenFallback.add(key);
+        mergedFallback.push(m);
+      }
+    };
+    if (tcFallback.status === 'fulfilled') appendItems(tcFallback.value);
+    if (itunesFallback.status === 'fulfilled') appendItems(itunesFallback.value);
+
+    movies = mergedFallback.slice(0, 18);
+    hero = mergedFallback.filter((m) => Boolean(m.banner && m.description && m.year)).slice(0, 5);
+    if (hero.length === 0) hero = mergedFallback.slice(0, 5);
+    top10 = mergedFallback.filter((m) => Boolean(m.banner)).slice(0, 10);
   }
 
   const tcShows = tcTvRes.status === 'fulfilled' ? tcTvRes.value : [];
   const cinemetaSeries = cinemetaTvRes.status === 'fulfilled' ? cinemetaTvRes.value : [];
-  const tvSeries = buildTvSeriesRail(tcShows, cinemetaSeries, 16);
+  let tvSeries = buildTvSeriesRail(tcShows, cinemetaSeries, 16);
+  let usedTvFallback = false;
+  if (tvSeries.length < 6) {
+    usedTvFallback = true;
+    const tvMazeShows = await fetchTvMazeShowsFallback();
+    if (tvMazeShows.length > 0) {
+      const seenKeys = new Set(tvSeries.map((s) => normalizeTitleKey(s.title) || s.id));
+      for (const show of tvMazeShows) {
+        if (tvSeries.length >= 16) break;
+        const key = normalizeTitleKey(show.title) || show.id;
+        if (seenKeys.has(key)) continue;
+        seenKeys.add(key);
+        tvSeries.push(show);
+      }
+    }
+  }
 
   const anime = animeSeriesRes.status === 'fulfilled' ? animeSeriesRes.value.slice(0, 16) : [];
   const animeMovies = animeMoviesRes.status === 'fulfilled' ? animeMoviesRes.value.slice(0, 16) : [];
-  const action = actionRes.status === 'fulfilled' ? actionRes.value.slice(0, 16).map((e) => e.item) : [];
-  const thriller =
+  const rawAction = actionRes.status === 'fulfilled' ? actionRes.value.slice(0, 16).map((e) => e.item) : [];
+  const rawThriller =
     thrillerRes.status === 'fulfilled' ? thrillerRes.value.slice(0, 16).map((e) => e.item) : [];
 
+  const action =
+    rawAction.length > 0
+      ? rawAction
+      : movies.filter((m) => m.genres.some((g) => /action|adventure|sci-fi/i.test(g))).slice(0, 16);
+  const thriller =
+    rawThriller.length > 0
+      ? rawThriller
+      : movies.filter((m) => m.genres.some((g) => /thriller|mystery|crime|horror|drama/i.test(g))).slice(0, 16);
+
   return {
-    hero,
-    movies,
-    top10,
-    tvSeries,
-    anime,
-    animeMovies,
-    action,
-    thriller,
+    payload: {
+      hero,
+      movies,
+      top10,
+      tvSeries,
+      anime,
+      animeMovies,
+      action,
+      thriller,
+    },
+    degraded: usedMovieFallback || usedTvFallback,
   };
 }
 
@@ -571,8 +772,11 @@ async function buildWatchHubPayload(): Promise<WatchHubPayload> {
  * in-flight promise deduplication.
  */
 export async function getWatchHubFeed(): Promise<WatchHubPayload> {
-  if (watchHubCache && Date.now() - watchHubCache.builtAt < WATCH_HUB_TTL_MS) {
-    return watchHubCache.payload;
+  if (watchHubCache) {
+    const ttl = watchHubCache.degraded ? DEGRADED_WATCH_HUB_TTL_MS : WATCH_HUB_TTL_MS;
+    if (Date.now() - watchHubCache.builtAt < ttl) {
+      return watchHubCache.payload;
+    }
   }
 
   if (watchHubInflight) {
@@ -580,7 +784,7 @@ export async function getWatchHubFeed(): Promise<WatchHubPayload> {
   }
 
   watchHubInflight = (async () => {
-    const payload = await buildWatchHubPayload();
+    const { payload, degraded } = await buildWatchHubPayload();
     const hasContent =
       payload.hero.length > 0 ||
       payload.movies.length > 0 ||
@@ -591,7 +795,7 @@ export async function getWatchHubFeed(): Promise<WatchHubPayload> {
       payload.thriller.length > 0;
 
     if (hasContent) {
-      watchHubCache = { payload, builtAt: Date.now() };
+      watchHubCache = { payload, builtAt: Date.now(), degraded };
     }
     return payload;
   })().finally(() => {
