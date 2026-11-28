@@ -613,7 +613,7 @@ export const MangaHubView: React.FC = () => {
                       ? `w-full h-full object-cover object-center transition-transform duration-[7500ms] ease-out ${
                           isCurrent && !prefersReducedMotion ? 'scale-[1.03]' : 'scale-100'
                         }`
-                      : 'w-full h-full object-cover object-center blur-2xl scale-110 opacity-45'
+                      : 'w-full h-full object-cover object-[50%_22%] blur-[3px] scale-105 opacity-75'
                   }
                 />
               </div>

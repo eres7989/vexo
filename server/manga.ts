@@ -28,7 +28,7 @@ const DEFAULT_UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36';
 
 const UPSTREAM_TIMEOUT_MS = 8000;
-const ANILIST_ENRICH_TIMEOUT_MS = 3500;
+const ANILIST_ENRICH_TIMEOUT_MS = 7000;
 const ANILIST_ENRICH_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
 const CACHE_TTL_MS = 20 * 60 * 1000; // 20 minutes
 const PAGES_CACHE_TTL_MS = 10 * 60 * 1000; // 10 minutes (< MangaDex 15m at-home token window)
@@ -932,7 +932,7 @@ interface AniListMediaNode {
 
 const ANILIST_MANGA_ENRICH_QUERY = `
   query {
-    trending: Page(page: 1, perPage: 20) {
+    trending: Page(page: 1, perPage: 50) {
       media(type: MANGA, sort: TRENDING_DESC, isAdult: false) {
         title { romaji english }
         synonyms
@@ -941,7 +941,7 @@ const ANILIST_MANGA_ENRICH_QUERY = `
         bannerImage
       }
     }
-    popular: Page(page: 1, perPage: 20) {
+    popular: Page(page: 1, perPage: 50) {
       media(type: MANGA, sort: POPULARITY_DESC, isAdult: false) {
         title { romaji english }
         synonyms
@@ -955,6 +955,10 @@ const ANILIST_MANGA_ENRICH_QUERY = `
 
 let aniListEnrichCache: { map: Map<string, AniListMangaMeta>; expiresAt: number } | null = null;
 let aniListEnrichInflight: Promise<Map<string, AniListMangaMeta>> | null = null;
+const aniListByTitleCache = new BoundedLruCache<AniListMangaMeta | null>(
+  MAX_CACHE_ENTRIES,
+  ANILIST_ENRICH_TTL_MS
+);
 
 function sanitizeAniListMediaUrl(raw: string | null | undefined): string | undefined {
   const val = (raw || '').trim();
@@ -1070,19 +1074,131 @@ async function getAniListMangaHdMap(): Promise<Map<string, AniListMangaMeta>> {
   return aniListEnrichInflight;
 }
 
+async function fetchAniListBatchByTitles(titles: string[]): Promise<Map<string, AniListMangaMeta>> {
+  const result = new Map<string, AniListMangaMeta>();
+  const toQuery: string[] = [];
+
+  for (const rawTitle of titles) {
+    const clean = cleanText(rawTitle);
+    const key = normalizeTitleKey(clean);
+    if (!clean || key.length < 2) continue;
+    const cached = aniListByTitleCache.get(key);
+    if (cached !== undefined) {
+      if (cached) result.set(key, cached);
+      continue;
+    }
+    if (!toQuery.some((t) => normalizeTitleKey(t) === key)) {
+      toQuery.push(clean);
+    }
+  }
+
+  if (toQuery.length === 0) return result;
+
+  const batch = toQuery.slice(0, 10);
+  const varDefs = batch.map((_, idx) => `$q${idx}: String`).join(', ');
+  const fields = batch
+    .map(
+      (_, idx) =>
+        `m${idx}: Media(search: $q${idx}, type: MANGA, sort: SEARCH_MATCH, isAdult: false) { title { romaji english } synonyms genres coverImage { extraLarge large } bannerImage }`
+    )
+    .join('\n');
+  const variables: Record<string, string> = {};
+  batch.forEach((t, idx) => {
+    variables[`q${idx}`] = t;
+  });
+
+  try {
+    const { response } = await fetchWithSafeRedirectsDetailed(
+      ANILIST_GRAPHQL_URL,
+      {
+        method: 'POST',
+        headers: {
+          'User-Agent': 'SQUARE-Media-Hub/1.0',
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
+        body: JSON.stringify({ query: `query (${varDefs}) {\n${fields}\n}`, variables }),
+        signal: AbortSignal.timeout(ANILIST_ENRICH_TIMEOUT_MS),
+      },
+      3,
+      assertAllowedUpstreamUrl
+    );
+    if (!response.ok) {
+      await response.body?.cancel().catch(() => {});
+      return result;
+    }
+    const json = (await response.json()) as { data?: Record<string, AniListMediaNode | null> };
+    batch.forEach((queriedTitle, idx) => {
+      const qKey = normalizeTitleKey(queriedTitle);
+      const node = json.data?.[`m${idx}`];
+      if (!node) {
+        aniListByTitleCache.set(qKey, null);
+        return;
+      }
+      const coverExtraLarge = sanitizeAniListMediaUrl(
+        node.coverImage?.extraLarge || node.coverImage?.large
+      );
+      const bannerImage = sanitizeAniListMediaUrl(node.bannerImage);
+      const cleanGenres = (node.genres || [])
+        .map((g) => (typeof g === 'string' ? cleanText(g) : ''))
+        .filter((g) => g.length > 0 && !MATURE_MANGA_GENRES.has(g.toLowerCase()));
+      const matchedTitles = [
+        node.title?.english,
+        node.title?.romaji,
+        ...(Array.isArray(node.synonyms) ? node.synonyms : []),
+      ]
+        .filter((s): s is string => typeof s === 'string' && s.trim().length > 0)
+        .map((s) => normalizeTitleKey(s));
+
+      // Verify exact/close title match so unrelated AniList hits don't attach wrong banners
+      const isCloseMatch = matchedTitles.some(
+        (mk) => mk === qKey || (mk.length >= 5 && qKey.length >= 5 && (mk.includes(qKey) || qKey.includes(mk)))
+      );
+      if (!isCloseMatch || (!coverExtraLarge && !bannerImage)) {
+        aniListByTitleCache.set(qKey, null);
+        return;
+      }
+      const meta: AniListMangaMeta = {
+        coverExtraLarge,
+        bannerImage,
+        genres: cleanGenres,
+      };
+      aniListByTitleCache.set(qKey, meta);
+      result.set(qKey, meta);
+    });
+  } catch {
+    // fail-open cleanly
+  }
+
+  return result;
+}
+
 export async function enrichTopMangaWithAniListHD(items: MangaItem[]): Promise<MangaItem[]> {
   if (!Array.isArray(items) || items.length === 0) return items;
 
   try {
     const hdMap = await getAniListMangaHdMap();
-    if (hdMap.size === 0) return items;
+    const enrichLimit = Math.min(items.length, 24);
 
-    const enrichLimit = Math.min(items.length, 12);
+    // Fetch exact AniList banners for any top 10 hero candidates missing from Trending/Popular 50
+    const heroCandidatesMissingBanner: string[] = [];
+    for (let i = 0; i < Math.min(items.length, 10); i++) {
+      const k = normalizeTitleKey(items[i].title);
+      if (!k) continue;
+      if (!hdMap.get(k)?.bannerImage) {
+        heroCandidatesMissingBanner.push(items[i].title);
+      }
+    }
+    const titleMatches =
+      heroCandidatesMissingBanner.length > 0
+        ? await fetchAniListBatchByTitles(heroCandidatesMissingBanner)
+        : new Map<string, AniListMangaMeta>();
+
     return items.map((item, idx) => {
       if (idx >= enrichLimit) return item;
       const key = normalizeTitleKey(item.title);
       if (!key) return item;
-      const meta = hdMap.get(key);
+      const meta = titleMatches.get(key)?.bannerImage ? titleMatches.get(key) : hdMap.get(key) || titleMatches.get(key);
       if (!meta) return item;
 
       const shouldUpgradeCover =
