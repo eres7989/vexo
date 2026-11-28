@@ -33,9 +33,18 @@ export const AnimeHubView: React.FC = () => {
   const { watchHub, anime, openCinema, favoriteIds, toggleFavorite } = useAppStore();
 
   const showcaseData = useMemo(() => {
+    const newestAnime = dedupeAnime(watchHub?.animeNewest || []);
+    const topAiring = dedupeAnime(watchHub?.animeTopAiring || []);
+    const upcomingAnime = dedupeAnime(watchHub?.animeUpcoming || []);
+    const justFinished = dedupeAnime(watchHub?.animeJustFinished || []);
+
     const allAnime = dedupeAnime([
       ...(watchHub?.anime || []),
       ...(watchHub?.animeMovies || []),
+      ...newestAnime,
+      ...topAiring,
+      ...upcomingAnime,
+      ...justFinished,
       ...anime,
     ]);
 
@@ -66,6 +75,10 @@ export const AnimeHubView: React.FC = () => {
     return {
       heroAnime,
       topAnime,
+      newestAnime,
+      topAiring,
+      upcomingAnime,
+      justFinished,
       animeSeries,
       animeMovies,
       actionShounen,
@@ -91,6 +104,42 @@ export const AnimeHubView: React.FC = () => {
           onSelect={(item) => openCinema(item)}
           favoriteIds={favoriteIds}
         />
+        {showcaseData.newestAnime.length > 0 && (
+          <WatchMediaRail
+            title="Newest"
+            items={showcaseData.newestAnime}
+            variant="landscape"
+            onSelect={(item) => openCinema(item)}
+            favoriteIds={favoriteIds}
+          />
+        )}
+        {showcaseData.topAiring.length > 0 && (
+          <WatchMediaRail
+            title="Top Airing"
+            items={showcaseData.topAiring}
+            variant="portrait"
+            onSelect={(item) => openCinema(item)}
+            favoriteIds={favoriteIds}
+          />
+        )}
+        {showcaseData.upcomingAnime.length > 0 && (
+          <WatchMediaRail
+            title="Upcoming"
+            items={showcaseData.upcomingAnime}
+            variant="landscape"
+            onSelect={(item) => openCinema(item)}
+            favoriteIds={favoriteIds}
+          />
+        )}
+        {showcaseData.justFinished.length > 0 && (
+          <WatchMediaRail
+            title="Just Finished"
+            items={showcaseData.justFinished}
+            variant="portrait"
+            onSelect={(item) => openCinema(item)}
+            favoriteIds={favoriteIds}
+          />
+        )}
         <WatchMediaRail
           title="Anime Series"
           items={showcaseData.animeSeries}

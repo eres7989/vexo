@@ -597,6 +597,122 @@ const ANILIST_MOVIES_QUERY = `
   }
 `;
 
+function mapAniListMedia(m: any, mode: 'series' | 'movie'): CinemaItem {
+  const title = m.title?.english || m.title?.romaji || 'Anime';
+  const poster = m.coverImage?.extraLarge || m.coverImage?.large || '';
+  const banner = m.bannerImage || m.coverImage?.extraLarge || '';
+  const description = String(m.description || '').replace(/<[^>]+>/g, '').trim();
+  const duration = typeof m.duration === 'number' && m.duration > 0 ? m.duration : undefined;
+
+  const episodes: VideoEpisode[] =
+    mode === 'movie'
+      ? [
+          {
+            id: `anilist-${m.id}-ep-1`,
+            number: 1,
+            title,
+            thumbnail: banner || poster || undefined,
+          },
+        ]
+      : Array.from({ length: Math.min(Math.max(Number(m.episodes || 12), 1), 24) }, (_, idx) => {
+          const ep = m.streamingEpisodes?.[idx];
+          return {
+            id: `anilist-${m.id}-ep-${idx + 1}`,
+            number: idx + 1,
+            title: ep?.title || `Episode ${idx + 1}`,
+            thumbnail: ep?.thumbnail || banner || undefined,
+          };
+        });
+
+  return {
+    id: `anilist-${m.id}`,
+    anilistId: m.id,
+    kind: 'anime',
+    mediaType: mode === 'movie' ? 'movie' : 'tv',
+    title,
+    subtitle:
+      mode === 'movie'
+        ? `${m.seasonYear || 'Film'} • ${duration ? `${duration} min` : 'Movie'}`
+        : `${m.seasonYear || 'Series'} • ${m.episodes || '?'} eps`,
+    poster,
+    banner,
+    year: typeof m.seasonYear === 'number' ? m.seasonYear : undefined,
+    rating: m.averageScore ? `${(m.averageScore / 10).toFixed(1)} ★` : 'ANIME',
+    genres: Array.isArray(m.genres) && m.genres.length > 0 ? m.genres.slice(0, 3) : ['Anime'],
+    description: description || 'Streamable directly in Liquid Glass Cinema.',
+    trailerYoutubeId: m.trailer?.site === 'youtube' && m.trailer?.id ? String(m.trailer.id) : undefined,
+    durationLabel: duration ? `${duration} min` : undefined,
+    episodes,
+    source: 'anilist',
+  };
+}
+
+const ANILIST_CATEGORY_RAILS_QUERY = `
+  query {
+    newest: Page(page: 1, perPage: 16) {
+      media(type: ANIME, status: RELEASING, sort: START_DATE_DESC, isAdult: false) {
+        id title { romaji english } description(asHtml: false) seasonYear averageScore episodes duration genres
+        coverImage { extraLarge large color } bannerImage trailer { id site }
+      }
+    }
+    airing: Page(page: 1, perPage: 16) {
+      media(type: ANIME, status: RELEASING, sort: POPULARITY_DESC, isAdult: false) {
+        id title { romaji english } description(asHtml: false) seasonYear averageScore episodes duration genres
+        coverImage { extraLarge large color } bannerImage trailer { id site }
+      }
+    }
+    upcoming: Page(page: 1, perPage: 16) {
+      media(type: ANIME, status: NOT_YET_RELEASED, sort: POPULARITY_DESC, isAdult: false) {
+        id title { romaji english } description(asHtml: false) seasonYear averageScore episodes duration genres
+        coverImage { extraLarge large color } bannerImage trailer { id site }
+      }
+    }
+    finished: Page(page: 1, perPage: 16) {
+      media(type: ANIME, status: FINISHED, sort: END_DATE_DESC, isAdult: false) {
+        id title { romaji english } description(asHtml: false) seasonYear averageScore episodes duration genres
+        coverImage { extraLarge large color } bannerImage trailer { id site }
+      }
+    }
+  }
+`;
+
+async function fetchAniListCategoryRails(): Promise<{
+  newest: CinemaItem[];
+  airing: CinemaItem[];
+  upcoming: CinemaItem[];
+  finished: CinemaItem[];
+}> {
+  try {
+    const res = await fetch(ANILIST_GRAPHQL_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ query: ANILIST_CATEGORY_RAILS_QUERY }),
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+    });
+    if (!res.ok) {
+      await res.body?.cancel().catch(() => {});
+      return { newest: [], airing: [], upcoming: [], finished: [] };
+    }
+    const json = (await res.json()) as {
+      data?: {
+        newest?: { media?: any[] };
+        airing?: { media?: any[] };
+        upcoming?: { media?: any[] };
+        finished?: { media?: any[] };
+      };
+    };
+    const mapList = (list?: any[]) => (Array.isArray(list) ? list.map((m) => mapAniListMedia(m, 'series')) : []);
+    return {
+      newest: mapList(json.data?.newest?.media),
+      airing: mapList(json.data?.airing?.media),
+      upcoming: mapList(json.data?.upcoming?.media),
+      finished: mapList(json.data?.finished?.media),
+    };
+  } catch {
+    return { newest: [], airing: [], upcoming: [], finished: [] };
+  }
+}
+
 async function fetchAniListRail(mode: 'series' | 'movie'): Promise<CinemaItem[]> {
   const query = mode === 'movie' ? ANILIST_MOVIES_QUERY : ANILIST_SERIES_QUERY;
   const res = await fetch(ANILIST_GRAPHQL_URL, {
@@ -612,56 +728,7 @@ async function fetchAniListRail(mode: 'series' | 'movie'): Promise<CinemaItem[]>
 
   const json = (await res.json()) as { data?: { Page?: { media?: any[] } } };
   const media = json.data?.Page?.media || [];
-
-  return media.map((m): CinemaItem => {
-    const title = m.title?.english || m.title?.romaji || 'Anime';
-    const poster = m.coverImage?.extraLarge || m.coverImage?.large || '';
-    const banner = m.bannerImage || m.coverImage?.extraLarge || '';
-    const description = String(m.description || '').replace(/<[^>]+>/g, '').trim();
-    const duration = typeof m.duration === 'number' && m.duration > 0 ? m.duration : undefined;
-
-    const episodes: VideoEpisode[] =
-      mode === 'movie'
-        ? [
-            {
-              id: `anilist-${m.id}-ep-1`,
-              number: 1,
-              title,
-              thumbnail: banner || poster || undefined,
-            },
-          ]
-        : Array.from({ length: Math.min(Math.max(Number(m.episodes || 12), 1), 24) }, (_, idx) => {
-            const ep = m.streamingEpisodes?.[idx];
-            return {
-              id: `anilist-${m.id}-ep-${idx + 1}`,
-              number: idx + 1,
-              title: ep?.title || `Episode ${idx + 1}`,
-              thumbnail: ep?.thumbnail || banner || undefined,
-            };
-          });
-
-    return {
-      id: `anilist-${m.id}`,
-      anilistId: m.id,
-      kind: 'anime',
-      mediaType: mode === 'movie' ? 'movie' : 'tv',
-      title,
-      subtitle:
-        mode === 'movie'
-          ? `${m.seasonYear || 'Film'} • ${duration ? `${duration} min` : 'Movie'}`
-          : `${m.seasonYear || 'Series'} • ${m.episodes || '?'} eps`,
-      poster,
-      banner,
-      year: typeof m.seasonYear === 'number' ? m.seasonYear : undefined,
-      rating: m.averageScore ? `${(m.averageScore / 10).toFixed(1)} ★` : 'ANIME',
-      genres: Array.isArray(m.genres) && m.genres.length > 0 ? m.genres.slice(0, 3) : ['Anime'],
-      description: description || 'Streamable directly in Liquid Glass Cinema.',
-      trailerYoutubeId: m.trailer?.site === 'youtube' && m.trailer?.id ? String(m.trailer.id) : undefined,
-      durationLabel: duration ? `${duration} min` : undefined,
-      episodes,
-      source: 'anilist',
-    };
-  });
+  return media.map((m) => mapAniListMedia(m, mode));
 }
 
 async function fetchAsianDramasCatalog(): Promise<CinemaItem[]> {
@@ -735,6 +802,7 @@ async function buildWatchHubPayload(): Promise<{ payload: WatchHubPayload; degra
     cinemetaTvRes,
     animeSeriesRes,
     animeMoviesRes,
+    animeCategoriesRes,
     allAnimeSeriesRes,
     allAnimeLatestRes,
     allAnimeMoviesRes,
@@ -747,6 +815,7 @@ async function buildWatchHubPayload(): Promise<{ payload: WatchHubPayload; degra
     fetchCinemetaCatalog('/catalog/series/top.json', 'tv'),
     fetchAniListRail('series'),
     fetchAniListRail('movie'),
+    fetchAniListCategoryRails(),
     fetchAllAnimeCatalog({ mode: 'series', limit: 24 }),
     fetchAllAnimeCatalog({ mode: 'latest', limit: 16 }),
     fetchAllAnimeCatalog({ mode: 'movie', limit: 20 }),
@@ -826,11 +895,23 @@ async function buildWatchHubPayload(): Promise<{ payload: WatchHubPayload; degra
     return merged;
   };
 
+  const categoryRails =
+    animeCategoriesRes.status === 'fulfilled'
+      ? animeCategoriesRes.value
+      : { newest: [], airing: [], upcoming: [], finished: [] };
+  const allAnimeLatest = allAnimeLatestRes.status === 'fulfilled' ? allAnimeLatestRes.value : [];
+
+  const animeNewest = mergeAnimeLists([allAnimeLatest, categoryRails.newest], 24);
+  const animeTopAiring = mergeAnimeLists([categoryRails.airing], 20);
+  const animeUpcoming = mergeAnimeLists([categoryRails.upcoming], 20);
+  const animeJustFinished = mergeAnimeLists([categoryRails.finished], 20);
+
   const anime = mergeAnimeLists(
     [
       animeSeriesRes.status === 'fulfilled' ? animeSeriesRes.value : [],
-      allAnimeLatestRes.status === 'fulfilled' ? allAnimeLatestRes.value : [],
+      allAnimeLatest,
       allAnimeSeriesRes.status === 'fulfilled' ? allAnimeSeriesRes.value : [],
+      animeTopAiring,
     ],
     40
   );
@@ -864,6 +945,10 @@ async function buildWatchHubPayload(): Promise<{ payload: WatchHubPayload; degra
       tvSeries,
       anime,
       animeMovies,
+      animeNewest,
+      animeTopAiring,
+      animeUpcoming,
+      animeJustFinished,
       action,
       thriller,
       dramas,

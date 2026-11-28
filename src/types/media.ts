@@ -185,6 +185,10 @@ export interface WatchHubPayload {
   tvSeries: CinemaItem[];
   anime: CinemaItem[];
   animeMovies: CinemaItem[];
+  animeNewest?: CinemaItem[];
+  animeTopAiring?: CinemaItem[];
+  animeUpcoming?: CinemaItem[];
+  animeJustFinished?: CinemaItem[];
   action: CinemaItem[];
   thriller: CinemaItem[];
   dramas?: CinemaItem[];
