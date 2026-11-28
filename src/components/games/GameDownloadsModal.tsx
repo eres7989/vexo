@@ -20,6 +20,9 @@ interface GameDownloadLink {
 
 interface DownloadableGameDetail {
   slug: string;
+  cover?: string;
+  coverVertical?: string;
+  description?: string;
   downloadSize?: string;
   installSize?: string;
   links: GameDownloadLink[];
@@ -44,13 +47,19 @@ export const GameDownloadsModal: React.FC<GameDownloadsModalProps> = ({
   const [selectedGame, setSelectedGame] = useState<DownloadableGameItem | null>(initialGame);
   const [detail, setDetail] = useState<DownloadableGameDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
+  const [visibleCount, setVisibleCount] = useState(60);
 
   useEffect(() => {
     if (open) {
       setQuery(initialQuery);
       setSelectedGame(initialGame);
+      setVisibleCount(60);
     }
   }, [open, initialQuery, initialGame]);
+
+  useEffect(() => {
+    setVisibleCount(60);
+  }, [query]);
 
   useEffect(() => {
     if (!open || !selectedGame) {
@@ -155,7 +164,7 @@ export const GameDownloadsModal: React.FC<GameDownloadsModalProps> = ({
             <div className="relative rounded-3xl overflow-hidden border border-white/15 bg-white/[0.04]">
               <div className="relative h-52 sm:h-72 w-full">
                 <img
-                  src={selectedGame.cover}
+                  src={detail?.cover || selectedGame.cover || '/covers/cover-fallback.svg'}
                   alt={selectedGame.title}
                   className="w-full h-full object-cover"
                 />
@@ -164,7 +173,13 @@ export const GameDownloadsModal: React.FC<GameDownloadsModalProps> = ({
 
               <div className="p-6 sm:p-8 -mt-16 relative z-10 flex flex-col sm:flex-row gap-6 items-start">
                 <img
-                  src={selectedGame.coverVertical || selectedGame.cover}
+                  src={
+                    detail?.coverVertical ||
+                    selectedGame.coverVertical ||
+                    detail?.cover ||
+                    selectedGame.cover ||
+                    '/covers/cover-fallback.svg'
+                  }
                   alt={selectedGame.title}
                   className="w-28 sm:w-36 aspect-[2/3] object-cover rounded-2xl border border-white/20 shadow-2xl shrink-0"
                 />
@@ -194,7 +209,7 @@ export const GameDownloadsModal: React.FC<GameDownloadsModalProps> = ({
                     {selectedGame.title}
                   </h3>
                   <p className="text-sm text-white/75 leading-relaxed">
-                    {selectedGame.description}
+                    {detail?.description || selectedGame.description}
                   </p>
                 </div>
               </div>
@@ -254,20 +269,29 @@ export const GameDownloadsModal: React.FC<GameDownloadsModalProps> = ({
 
             {/* Grid */}
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4">
-              {filtered.map((game) => (
+              {filtered.slice(0, visibleCount).map((game) => (
                 <button
                   key={game.slug}
                   type="button"
                   onClick={() => setSelectedGame(game)}
                   className="group text-left flex flex-col cursor-pointer"
                 >
-                  <div className="relative aspect-[2/3] w-full rounded-2xl overflow-hidden bg-white/5 border border-white/10 group-hover:border-white/35 transition">
-                    <img
-                      src={game.coverVertical || game.cover}
-                      alt={game.title}
-                      loading="lazy"
-                      className="w-full h-full object-cover group-hover:scale-105 transition duration-500"
-                    />
+                  <div className="relative aspect-[2/3] w-full rounded-2xl overflow-hidden bg-gradient-to-br from-white/10 to-white/[0.03] border border-white/10 group-hover:border-white/35 transition">
+                    {game.coverVertical || game.cover ? (
+                      <img
+                        src={game.coverVertical || game.cover}
+                        alt={game.title}
+                        loading="lazy"
+                        className="w-full h-full object-cover group-hover:scale-105 transition duration-500"
+                      />
+                    ) : (
+                      <div className="w-full h-full flex flex-col items-center justify-center p-3 text-center">
+                        <Download className="w-6 h-6 text-white/35 mb-2" />
+                        <span className="text-xs font-bold text-white/80 line-clamp-3">
+                          {game.title}
+                        </span>
+                      </div>
+                    )}
                     <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent" />
                     <span className="absolute top-2 left-2 px-2 py-0.5 rounded-md bg-white text-black text-[9px] font-black uppercase tracking-wide">
                       PC
@@ -285,6 +309,18 @@ export const GameDownloadsModal: React.FC<GameDownloadsModalProps> = ({
                 </button>
               ))}
             </div>
+
+            {visibleCount < filtered.length && (
+              <div className="flex justify-center pt-2">
+                <button
+                  type="button"
+                  onClick={() => setVisibleCount((c) => c + 60)}
+                  className="liquid-pill px-6 py-2.5 text-xs font-bold text-white hover:bg-white/20 cursor-pointer"
+                >
+                  Load More ({filtered.length - visibleCount} remaining)
+                </button>
+              </div>
+            )}
           </div>
         )}
       </div>

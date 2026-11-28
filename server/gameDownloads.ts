@@ -25,9 +25,21 @@ export interface GameDownloadLink {
 
 export interface DownloadableGameDetail {
   slug: string;
+  cover?: string;
+  coverVertical?: string;
+  description?: string;
+  genres?: string[];
   downloadSize?: string;
   installSize?: string;
   links: GameDownloadLink[];
+}
+
+function humanizeSlug(slug: string): string {
+  return slug
+    .split('-')
+    .filter(Boolean)
+    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+    .join(' ');
 }
 
 let catalogCache: { items: DownloadableGameItem[]; expiresAt: number } | null = null;
@@ -93,63 +105,104 @@ function unescapeNextFlightChunk(raw: string): string {
     .replace(/\\\\/g, '\\');
 }
 
-async function buildCatalog(): Promise<DownloadableGameItem[]> {
-  const res = await fetch(`${KRYO_ORIGIN}/catalog`, {
-    headers: {
-      'User-Agent': UA,
-      Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-    },
-    signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-  });
-  if (!res.ok) {
-    await res.body?.cancel().catch(() => {});
-    return [];
-  }
-
-  const html = await res.text();
-  const marker = '\\"initialCards\\":[';
-  const idx = html.indexOf(marker);
-  if (idx === -1) return [];
-
-  const bracketIdx = idx + marker.length - 1;
-  // Extract the escaped slice up to the closing script/flight boundary
-  const sliceEnd = html.indexOf('</script>', bracketIdx);
-  const rawSlice = html.slice(bracketIdx, sliceEnd > bracketIdx ? sliceEnd : bracketIdx + 300000);
-  const unescaped = unescapeNextFlightChunk(rawSlice);
-  const jsonArrayStr = extractBalancedJsonArray(unescaped, 0);
-  if (!jsonArrayStr) return [];
-
-  let parsed: any[] = [];
+async function fetchSitemapSlugs(): Promise<string[]> {
   try {
-    parsed = JSON.parse(jsonArrayStr);
+    const res = await fetch(`${KRYO_ORIGIN}/sitemap.xml`, {
+      headers: { 'User-Agent': UA, Accept: 'application/xml,text/xml,*/*' },
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+    });
+    if (!res.ok) {
+      await res.body?.cancel().catch(() => {});
+      return [];
+    }
+    const xml = await res.text();
+    const slugs: string[] = [];
+    const re = /<loc>https:\/\/kryo\.to\/game\/([a-z0-9-]+)<\/loc>/gi;
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(xml)) !== null) {
+      if (SLUG_RE.test(m[1])) slugs.push(m[1]);
+    }
+    return slugs;
   } catch {
     return [];
   }
-  if (!Array.isArray(parsed)) return [];
+}
+
+async function buildCatalog(): Promise<DownloadableGameItem[]> {
+  const [catalogRes, sitemapSlugs] = await Promise.all([
+    fetch(`${KRYO_ORIGIN}/catalog`, {
+      headers: {
+        'User-Agent': UA,
+        Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+      },
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+    }).catch(() => null),
+    fetchSitemapSlugs(),
+  ]);
 
   const items: DownloadableGameItem[] = [];
   const seen = new Set<string>();
-  for (const card of parsed) {
-    const slug = String(card?.slug || '').trim();
-    const title = stripUpstreamBranding(String(card?.title || ''));
-    const cover = toSafeHttps(card?.cover);
-    const coverVertical = toSafeHttps(card?.cover_vertical) || cover;
-    if (!slug || !SLUG_RE.test(slug) || !title || !cover) continue;
+
+  if (catalogRes && catalogRes.ok) {
+    const html = await catalogRes.text();
+    const marker = '\\"initialCards\\":[';
+    const idx = html.indexOf(marker);
+    if (idx !== -1) {
+      const bracketIdx = idx + marker.length - 1;
+      const sliceEnd = html.indexOf('</script>', bracketIdx);
+      const rawSlice = html.slice(bracketIdx, sliceEnd > bracketIdx ? sliceEnd : bracketIdx + 300000);
+      const unescaped = unescapeNextFlightChunk(rawSlice);
+      const jsonArrayStr = extractBalancedJsonArray(unescaped, 0);
+      if (jsonArrayStr) {
+        try {
+          const parsed = JSON.parse(jsonArrayStr) as any[];
+          if (Array.isArray(parsed)) {
+            for (const card of parsed) {
+              const slug = String(card?.slug || '').trim();
+              const title = stripUpstreamBranding(String(card?.title || ''));
+              const cover = toSafeHttps(card?.cover);
+              const coverVertical = toSafeHttps(card?.cover_vertical) || cover;
+              if (!slug || !SLUG_RE.test(slug) || !title || !cover) continue;
+              if (seen.has(slug)) continue;
+              seen.add(slug);
+
+              const genres = Array.isArray(card?.genres)
+                ? card.genres.map((g: unknown) => String(g || '').trim()).filter(Boolean).slice(0, 3)
+                : [];
+
+              items.push({
+                slug,
+                title,
+                cover,
+                coverVertical,
+                description:
+                  stripUpstreamBranding(String(card?.short || card?.description || '')) ||
+                  `${title} — PC Game Download.`,
+                genres: genres.length > 0 ? genres : ['PC Game'],
+                ...(card?.downloadSize ? { downloadSize: String(card.downloadSize).trim() } : {}),
+              });
+            }
+          }
+        } catch {
+          // ignore malformed initialCards
+        }
+      }
+    }
+  } else if (catalogRes) {
+    await catalogRes.body?.cancel().catch(() => {});
+  }
+
+  for (const slug of sitemapSlugs) {
     if (seen.has(slug)) continue;
     seen.add(slug);
-
-    const genres = Array.isArray(card?.genres)
-      ? card.genres.map((g: unknown) => String(g || '').trim()).filter(Boolean).slice(0, 3)
-      : [];
-
+    const title = humanizeSlug(slug);
     items.push({
       slug,
       title,
-      cover,
-      coverVertical,
-      description: stripUpstreamBranding(String(card?.short || card?.description || '')) || `${title} — PC Game Download.`,
-      genres: genres.length > 0 ? genres : ['PC Game'],
-      ...(card?.downloadSize ? { downloadSize: String(card.downloadSize).trim() } : {}),
+      cover: '',
+      coverVertical: '',
+      description: `${title} — PC Game Download.`,
+      genres: ['PC Game'],
     });
   }
 
@@ -216,6 +269,19 @@ export async function getDownloadableGameDetail(rawSlug: string): Promise<Downlo
 
     const dlSizeMatch = /"downloadSize"\s*:\s*"([^"]+)"/.exec(unescaped);
     const instSizeMatch = /"installSize"\s*:\s*"([^"]+)"/.exec(unescaped);
+    const steamAppMatch = /steam\/apps\/(\d+)/i.exec(unescaped);
+    const headerImgMatch = /https:\/\/shared\.akamai\.steamstatic\.com\/store_item_assets\/steam\/apps\/\d+\/[^"'\s\\&]*header\.jpg[^"'\s\\&]*/i.exec(
+      unescaped
+    );
+    const ogDescMatch = /name="description"\s+content="([^"]+)"/i.exec(html);
+    const cover =
+      toSafeHttps(headerImgMatch?.[0]) ||
+      (steamAppMatch ? `https://cdn.cloudflare.steamstatic.com/steam/apps/${steamAppMatch[1]}/header.jpg` : '');
+    const coverVertical = steamAppMatch
+      ? `https://cdn.cloudflare.steamstatic.com/steam/apps/${steamAppMatch[1]}/library_600x900.jpg`
+      : cover;
+    const description = ogDescMatch?.[1] ? stripUpstreamBranding(ogDescMatch[1]) : '';
+
     const linksMarker = '"links":[';
     const linksIdx = unescaped.indexOf(linksMarker);
     const links: GameDownloadLink[] = [];
@@ -250,10 +316,24 @@ export async function getDownloadableGameDetail(rawSlug: string): Promise<Downlo
 
     const detail: DownloadableGameDetail = {
       slug,
+      ...(cover ? { cover } : {}),
+      ...(coverVertical ? { coverVertical } : {}),
+      ...(description ? { description } : {}),
       ...(dlSizeMatch?.[1] ? { downloadSize: dlSizeMatch[1] } : {}),
       ...(instSizeMatch?.[1] ? { installSize: instSizeMatch[1] } : {}),
       links,
     };
+
+    if (catalogCache && (cover || description)) {
+      const existing = catalogCache.items.find((i) => i.slug === slug);
+      if (existing) {
+        if (!existing.cover && cover) existing.cover = cover;
+        if (!existing.coverVertical && coverVertical) existing.coverVertical = coverVertical;
+        if (description && existing.description.endsWith('— PC Game Download.')) {
+          existing.description = description;
+        }
+      }
+    }
 
     if (links.length > 0) {
       if (detailCache.size >= 150) {
