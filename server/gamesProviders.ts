@@ -1,6 +1,13 @@
 import { load } from 'cheerio';
 import { assertSafePublicUrl, fetchWithSafeRedirects } from './netGuard.js';
 import { getQuenqCatalog, type QuenqGameItem } from './quenq.js';
+import {
+  getCybersZoneCatalog,
+  getGamePortsCatalog,
+  getItchWebCatalog,
+  getSpawndCatalog,
+  getWasmRipCatalog,
+} from './webGamePorts.js';
 
 export interface GameCatalogItem extends Omit<QuenqGameItem, 'playMode' | 'embedUrl'> {
   playMode: 'embed' | 'external';
@@ -1003,20 +1010,35 @@ let combinedCache: { items: GameCatalogItem[]; expiresAt: number } | null = null
 let combinedInFlight: Promise<GameCatalogItem[]> | null = null;
 
 async function buildCombinedGamesCatalog(): Promise<GameCatalogItem[]> {
-  const [gmRes, fpRes, cgRes] = await Promise.allSettled([
+  const [gmRes, fpRes, cgRes, wrRes, gpRes, czRes, spRes, itchRes] = await Promise.allSettled([
     getGameMonetizeCatalog(),
     getFoundPlayCatalog(),
     getCrazyGamesSplit(),
+    getWasmRipCatalog(),
+    getGamePortsCatalog(),
+    getCybersZoneCatalog(),
+    getSpawndCatalog(),
+    getItchWebCatalog(),
   ]);
 
   const gmItems = gmRes.status === 'fulfilled' ? gmRes.value : [];
   const fpItems = fpRes.status === 'fulfilled' ? fpRes.value : [];
+  const wrItems = wrRes.status === 'fulfilled' ? wrRes.value : [];
+  const gpItems = gpRes.status === 'fulfilled' ? gpRes.value : [];
+  const czItems = czRes.status === 'fulfilled' ? czRes.value : [];
+  const spItems = spRes.status === 'fulfilled' ? spRes.value : [];
+  const itchItems = itchRes.status === 'fulfilled' ? itchRes.value : [];
   const cgSplit =
     cgRes.status === 'fulfilled' ? cgRes.value : { featured: [], remaining: [] };
 
   const verifiedCgFeatured = await filterFrameableGames(cgSplit.featured, 24);
 
   return [
+    ...wrItems,
+    ...gpItems,
+    ...czItems,
+    ...spItems,
+    ...itchItems,
     ...gmItems,
     ...verifiedCgFeatured,
     ...fpItems,

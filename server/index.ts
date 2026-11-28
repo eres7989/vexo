@@ -41,6 +41,7 @@ import {
 } from './artwork.js';
 import { resolveQuenqEmbed } from './quenq.js';
 import { getCombinedGamesCatalog, resolveFoundPlayEmbed } from './gamesProviders.js';
+import { resolveItchEmbed } from './webGamePorts.js';
 import {
   downloadTorrentFile,
   getCinemaSeasons,
@@ -2486,6 +2487,11 @@ const GAME_SOURCE_PREFIXES: Record<string, string> = {
   foundplay: 'fp-',
   quenq: 'quenq-',
   playinthebrowser: 'pitb-',
+  wasmrip: 'wr-',
+  gameports: 'gp-',
+  cyberszone: 'cz-',
+  spawnd: 'sp-',
+  itch: 'itch-',
 };
 
 function toSafeHttpUrl(raw: unknown): string {
@@ -2648,9 +2654,11 @@ app.get('/api/games/resolve', async (req, res) => {
     let resolved: { embedUrl: string; externalUrl?: string } | null = null;
     if (/^fp-/i.test(id)) {
       resolved = await resolveFoundPlayEmbed(id);
+    } else if (/^itch-/i.test(id)) {
+      resolved = await resolveItchEmbed(id);
     } else if (/^quenq-/i.test(id)) {
       resolved = await resolveQuenqEmbed(id);
-    } else if (/^(?:cg|pitb|gm)-/i.test(id)) {
+    } else if (/^(?:cg|pitb|gm|wr|gp|cz|sp)-/i.test(id)) {
       const catalog = await getCombinedGamesCatalog();
       const match = catalog.find((item) => item.id.toLowerCase() === id.toLowerCase());
       if (match?.embedUrl) {
