@@ -1,5 +1,6 @@
 import { load } from 'cheerio';
 import type { CinemaItem, CinemaSeasonInfo, VideoEpisode, WatchHubPayload } from '../src/types/media.js';
+import { fetchAllAnimeCatalog } from './allanime.js';
 import { getMovieCatalogFallback, getTvSeriesCatalog } from './torrentclaw.js';
 
 const WATCH_HUB_TTL_MS = 15 * 60 * 1000; // 15 minutes
@@ -734,6 +735,9 @@ async function buildWatchHubPayload(): Promise<{ payload: WatchHubPayload; degra
     cinemetaTvRes,
     animeSeriesRes,
     animeMoviesRes,
+    allAnimeSeriesRes,
+    allAnimeLatestRes,
+    allAnimeMoviesRes,
     actionRes,
     thrillerRes,
     dramasRes,
@@ -743,6 +747,9 @@ async function buildWatchHubPayload(): Promise<{ payload: WatchHubPayload; degra
     fetchCinemetaCatalog('/catalog/series/top.json', 'tv'),
     fetchAniListRail('series'),
     fetchAniListRail('movie'),
+    fetchAllAnimeCatalog({ mode: 'series', limit: 24 }),
+    fetchAllAnimeCatalog({ mode: 'latest', limit: 16 }),
+    fetchAllAnimeCatalog({ mode: 'movie', limit: 20 }),
     fetchCinemetaCatalog('/catalog/movie/top/genre=Action.json', 'movie'),
     fetchCinemetaCatalog('/catalog/movie/top/genre=Thriller.json', 'movie'),
     fetchAsianDramasCatalog(),
@@ -802,8 +809,38 @@ async function buildWatchHubPayload(): Promise<{ payload: WatchHubPayload; degra
     }
   }
 
-  const anime = animeSeriesRes.status === 'fulfilled' ? animeSeriesRes.value.slice(0, 20) : [];
-  const animeMovies = animeMoviesRes.status === 'fulfilled' ? animeMoviesRes.value.slice(0, 20) : [];
+  const mergeAnimeLists = (lists: CinemaItem[][], maxItems: number): CinemaItem[] => {
+    const merged: CinemaItem[] = [];
+    const seen = new Set<string>();
+    for (const list of lists) {
+      for (const item of list) {
+        if (merged.length >= maxItems) return merged;
+        const key = item.anilistId
+          ? `anilist-${item.anilistId}`
+          : normalizeTitleKey(item.title) || item.id;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        merged.push(item);
+      }
+    }
+    return merged;
+  };
+
+  const anime = mergeAnimeLists(
+    [
+      animeSeriesRes.status === 'fulfilled' ? animeSeriesRes.value : [],
+      allAnimeLatestRes.status === 'fulfilled' ? allAnimeLatestRes.value : [],
+      allAnimeSeriesRes.status === 'fulfilled' ? allAnimeSeriesRes.value : [],
+    ],
+    40
+  );
+  const animeMovies = mergeAnimeLists(
+    [
+      animeMoviesRes.status === 'fulfilled' ? animeMoviesRes.value : [],
+      allAnimeMoviesRes.status === 'fulfilled' ? allAnimeMoviesRes.value : [],
+    ],
+    32
+  );
   const rawAction = actionRes.status === 'fulfilled' ? actionRes.value.slice(0, 24).map((e) => e.item) : [];
   const rawThriller =
     thrillerRes.status === 'fulfilled' ? thrillerRes.value.slice(0, 24).map((e) => e.item) : [];
@@ -831,7 +868,7 @@ async function buildWatchHubPayload(): Promise<{ payload: WatchHubPayload; degra
       thriller,
       dramas,
     },
-    degraded: usedMovieFallback || usedTvFallback,
+    degraded: usedMovieFallback || usedTvFallback || anime.length === 0 || animeMovies.length === 0,
   };
 }
 

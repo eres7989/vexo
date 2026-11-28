@@ -30,6 +30,7 @@ import {
   searchJioSaavn,
 } from './jiosaavn.js';
 import { getHiAnimeEpisodes, getHiAnimeServers, getPlayerHosts, searchHiAnime } from './hianime.js';
+import { fetchAllAnimeCatalog } from './allanime.js';
 import {
   enrichDiscoverTracks,
   fetchSpotifyEmbed,
@@ -1598,18 +1599,22 @@ app.get('/api/anime/catalog', async (req, res) => {
   `;
 
   try {
-    const r = await fetch('https://graphql.anilist.co', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify({
-        query: graphql,
-        variables: { search: q || undefined, sort: [sort] },
-      }),
-      signal: AbortSignal.timeout(6500),
-    });
-    const json = r.ok ? ((await r.json()) as { data?: { Page?: { media?: any[] } } }) : null;
+    const [anilistRes, allAnimeRes] = await Promise.allSettled([
+      fetch('https://graphql.anilist.co', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({
+          query: graphql,
+          variables: { search: q || undefined, sort: [sort] },
+        }),
+        signal: AbortSignal.timeout(6500),
+      }).then(async (r) => (r.ok ? ((await r.json()) as { data?: { Page?: { media?: any[] } } }) : null)),
+      fetchAllAnimeCatalog({ query: q || undefined, mode: q ? 'series' : 'latest', limit: 24 }),
+    ]);
+
+    const json = anilistRes.status === 'fulfilled' ? anilistRes.value : null;
     const media = json?.data?.Page?.media || [];
-    let items = media.map((m) => ({
+    const anilistItems = media.map((m) => ({
       id: `anilist-${m.id}`,
       anilistId: m.id,
       kind: 'anime',
@@ -1633,6 +1638,19 @@ app.get('/api/anime/catalog', async (req, res) => {
       }),
       source: 'anilist',
     }));
+
+    const allAnimeItems = allAnimeRes.status === 'fulfilled' ? allAnimeRes.value : [];
+    const seenKeys = new Set<string>();
+    let items: any[] = [];
+    for (const item of [...anilistItems, ...allAnimeItems]) {
+      if (items.length >= 36) break;
+      const key = item.anilistId
+        ? `anilist-${item.anilistId}`
+        : String(item.title || '').toLowerCase().replace(/[^a-z0-9]/g, '') || item.id;
+      if (seenKeys.has(key)) continue;
+      seenKeys.add(key);
+      items.push(item);
+    }
 
     if (items.length === 0) {
       items = await searchHiAnime(q).catch(() => []);
