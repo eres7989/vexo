@@ -677,9 +677,27 @@ export const MangaHubView: React.FC = () => {
   const manhwaRail = useMemo(() => {
     const matched = baseCatalog.filter(
       (m) =>
+        m.kind === 'manhwa' ||
         m.source === 'webtoonclub' ||
+        m.source === 'webtoons' ||
+        m.source === 'baetoon' ||
+        m.source === 'asurascans' ||
+        m.source === 'vortexscans' ||
         /manhwa|webtoon/i.test(m.subtitle || '') ||
         (m.genres || []).some((g) => /manhwa|webtoon/i.test(g))
+    );
+    return matched.slice(0, 18);
+  }, [baseCatalog]);
+  const novelsRail = useMemo(() => {
+    const matched = baseCatalog.filter(
+      (m) =>
+        m.kind === 'novel' ||
+        m.source === 'wuxiaclick' ||
+        m.source === 'novelping' ||
+        m.source === 'novelphoenix' ||
+        m.source === 'novelbuddy' ||
+        /novel/i.test(m.subtitle || '') ||
+        (m.genres || []).some((g) => /light novel|web novel|\bnovel\b/i.test(g))
     );
     return matched.slice(0, 18);
   }, [baseCatalog]);
@@ -873,6 +891,14 @@ export const MangaHubView: React.FC = () => {
             <MangaRail
               title="Manhwa & Webtoons"
               items={manhwaRail}
+              variant="portrait"
+              onSelect={(selected) => openManga(selected)}
+            />
+          )}
+          {novelsRail.length > 0 && (
+            <MangaRail
+              title="Light & Web Novels"
+              items={novelsRail}
               variant="portrait"
               onSelect={(selected) => openManga(selected)}
             />

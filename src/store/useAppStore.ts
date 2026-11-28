@@ -375,6 +375,10 @@ const VALID_MANGA_SOURCES: readonly MangaItem['source'][] = [
   'mangadot',
   'webtoons',
   'baetoon',
+  'wuxiaclick',
+  'novelping',
+  'novelphoenix',
+  'novelbuddy',
   'mangadex',
 ];
 const VALID_BUILTIN_SLUGS: readonly NonNullable<GameItem['builtinSlug']>[] = [
@@ -461,6 +465,7 @@ function sanitizeTrack(raw: unknown): Track | null {
 
   return {
     id,
+    ...(raw.kind === 'manga' || raw.kind === 'manhwa' || raw.kind === 'novel' ? { kind: raw.kind } : {}),
     title,
     artist: clampString(raw.artist, 160) || 'Unknown Artist',
     ...(artistId ? { artistId } : {}),
@@ -572,6 +577,7 @@ function sanitizeGameItem(raw: unknown): GameItem | null {
 
   return {
     id,
+    ...(raw.kind === 'manga' || raw.kind === 'manhwa' || raw.kind === 'novel' ? { kind: raw.kind } : {}),
     title,
     genre: clampString(raw.genre, 80) || 'Arcade',
     platform: clampString(raw.platform, 80) || 'Web',
@@ -631,6 +637,7 @@ function sanitizeMangaItem(raw: unknown): MangaItem | null {
 
   return {
     id,
+    ...(raw.kind === 'manga' || raw.kind === 'manhwa' || raw.kind === 'novel' ? { kind: raw.kind } : {}),
     title,
     ...(subtitle ? { subtitle } : {}),
     cover: sanitizeSafeUrl(raw.cover) || '/covers/cover-fallback.svg',

@@ -186,6 +186,7 @@ export const MangaReaderModal: React.FC = () => {
 
   const [selectedChapterId, setSelectedChapterId] = useState<string | null>(null);
   const [pages, setPages] = useState<string[]>([]);
+  const [paragraphs, setParagraphs] = useState<string[]>([]);
   const [chapterTitle, setChapterTitle] = useState<string>('');
   const [pagesLoading, setPagesLoading] = useState(false);
   const [pagesError, setPagesError] = useState<string | null>(null);
@@ -209,6 +210,7 @@ export const MangaReaderModal: React.FC = () => {
       setChapters([]);
       setSelectedChapterId(null);
       setPages([]);
+      setParagraphs([]);
       setChapterTitle('');
       setChaptersError(null);
       setPagesError(null);
@@ -388,12 +390,14 @@ export const MangaReaderModal: React.FC = () => {
     })
       .then(async (res) => {
         if (!res.ok) throw new Error(`Failed to load chapter pages (${res.status})`);
-        return (await res.json()) as { pages?: string[]; title?: string };
+        return (await res.json()) as { pages?: string[]; paragraphs?: string[]; title?: string };
       })
       .then((data) => {
         if (!active) return;
         const nextPages = Array.isArray(data?.pages) ? data.pages.filter(Boolean) : [];
+        const nextParagraphs = Array.isArray(data?.paragraphs) ? data.paragraphs.filter(Boolean) : [];
         setPages(nextPages);
+        setParagraphs(nextParagraphs);
         setChapterTitle(data?.title || '');
 
         const restored = restoredChapterScrollRef.current;
@@ -1100,6 +1104,57 @@ export const MangaReaderModal: React.FC = () => {
             >
               Back to Hub
             </button>
+          </div>
+        ) : pages.length === 0 && paragraphs.length > 0 ? (
+          /* Light Novel / Web Novel Clean Typography Reader */
+          <div className="w-full max-w-3xl mx-auto space-y-6">
+            <article className="liquid-glass-strong rounded-3xl px-5 py-6 sm:px-8 sm:py-8 shadow-2xl space-y-4">
+              {chapterTitle && (
+                <h2 className="text-lg sm:text-xl font-bold text-white border-b border-white/10 pb-3">
+                  {chapterTitle}
+                </h2>
+              )}
+              <div
+                className="space-y-4 text-white/90 leading-relaxed font-serif"
+                style={{ fontSize: `${Math.round(17 * (zoomPercent / 100))}px` }}
+              >
+                {paragraphs.map((para, idx) => (
+                  <p key={`${selectedChapterId}-p-${idx}`}>{para}</p>
+                ))}
+              </div>
+            </article>
+            <div className="liquid-glass-strong rounded-3xl p-5 sm:p-6 flex flex-col sm:flex-row items-center justify-between gap-4">
+              <div className="text-center sm:text-left">
+                <p className="text-xs font-bold uppercase tracking-wider text-white/55">
+                  End of {activeChapterDisplay}
+                </p>
+                <p className="text-sm font-semibold text-white mt-0.5">
+                  {nextChapter
+                    ? `Up Next: ${formatChapterOptionLabel(nextChapter)}`
+                    : 'You reached the latest available chapter'}
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center justify-center gap-2.5">
+                {prevChapter && (
+                  <button
+                    type="button"
+                    onClick={() => selectChapter(prevChapter.id)}
+                    className="liquid-pill px-4 py-2 text-xs font-semibold text-white cursor-pointer"
+                  >
+                    Prev Chapter
+                  </button>
+                )}
+                {nextChapter && (
+                  <button
+                    type="button"
+                    onClick={() => selectChapter(nextChapter.id)}
+                    className="liquid-pill px-4 py-2 text-xs font-semibold text-white cursor-pointer"
+                  >
+                    Next Chapter
+                  </button>
+                )}
+              </div>
+            </div>
           </div>
         ) : pages.length === 0 ? (
           <div className="max-w-md mx-auto mt-16 liquid-glass rounded-3xl p-8 text-center space-y-4">

@@ -199,6 +199,7 @@ export interface MangaChapter {
 
 export interface MangaItem {
   id: string;
+  kind?: 'manga' | 'manhwa' | 'novel';
   title: string;
   subtitle?: string;
   cover: string;
@@ -220,6 +221,10 @@ export interface MangaItem {
     | 'mangadot'
     | 'webtoons'
     | 'baetoon'
+    | 'wuxiaclick'
+    | 'novelping'
+    | 'novelphoenix'
+    | 'novelbuddy'
     | 'mangadex';
   chapters?: MangaChapter[];
 }
