@@ -80,7 +80,7 @@ function formatChapterLine(label?: string, num?: number): string {
     if (/^(?:ch\.?|chapter)$/i.test(raw)) {
       return typeof num === 'number' && Number.isFinite(num) && num >= 0 ? `Chapter ${num}` : '';
     }
-    const chMatch = raw.match(/^(?:ch\.?|chapter)\s*(.+)$/i);
+    const chMatch = raw.match(/^(?:chapter|ch\.?)\b[\s:.-]*(.+)$/i);
     if (chMatch && chMatch[1]) {
       return `Chapter ${chMatch[1].trim()}`;
     }

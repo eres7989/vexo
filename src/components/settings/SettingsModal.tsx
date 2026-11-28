@@ -408,7 +408,7 @@ export const SettingsModal: React.FC = () => {
                   <span>Local only</span>
                 </span>
               </div>
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2">
                 <input
                   type="email"
                   required
@@ -416,7 +416,7 @@ export const SettingsModal: React.FC = () => {
                   onChange={(e) => setAuthEmail(e.target.value)}
                   placeholder="Email address"
                   aria-label="Cloud sync email"
-                  className="w-full sm:w-auto flex-1 min-w-0 sm:min-w-[170px] bg-[#141418] text-white placeholder:text-white/35 border border-white/20 rounded-full px-4 py-2.5 sm:py-2 text-xs outline-none focus:border-emerald-400"
+                  className="w-full sm:w-auto sm:flex-1 min-w-0 sm:min-w-[170px] bg-[#141418] text-white placeholder:text-white/35 border border-white/20 rounded-full px-4 py-2.5 sm:py-2 text-xs outline-none focus:border-emerald-400"
                 />
                 <input
                   type="password"
@@ -426,7 +426,7 @@ export const SettingsModal: React.FC = () => {
                   onChange={(e) => setAuthPassword(e.target.value)}
                   placeholder="Password (6+ chars)"
                   aria-label="Cloud sync password"
-                  className="w-full sm:w-auto flex-1 min-w-0 sm:min-w-[150px] bg-[#141418] text-white placeholder:text-white/35 border border-white/20 rounded-full px-4 py-2.5 sm:py-2 text-xs outline-none focus:border-emerald-400"
+                  className="w-full sm:w-auto sm:flex-1 min-w-0 sm:min-w-[150px] bg-[#141418] text-white placeholder:text-white/35 border border-white/20 rounded-full px-4 py-2.5 sm:py-2 text-xs outline-none focus:border-emerald-400"
                 />
                 <button
                   type="submit"

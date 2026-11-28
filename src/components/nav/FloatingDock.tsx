@@ -207,10 +207,11 @@ const ProfileMenu: React.FC<ProfileMenuProps> = ({
           ref={menuRef}
           role="menu"
           aria-label="Profile menu"
-          className={`absolute right-0 w-64 liquid-glass-strong glass-sheen rounded-[22px] p-2 shadow-2xl border border-white/15 z-50 ${
+          className={`absolute right-0 w-64 z-50 ${
             direction === 'down' ? 'top-full mt-2.5 origin-top-right' : 'bottom-full mb-2.5 origin-bottom-right'
           }`}
         >
+          <div className="liquid-glass-strong glass-sheen rounded-[22px] p-2 shadow-2xl border border-white/15">
           {/* Profile Header */}
           <button
             type="button"
@@ -278,6 +279,7 @@ const ProfileMenu: React.FC<ProfileMenuProps> = ({
             <Settings className="w-4 h-4 shrink-0 text-white/75" />
             <span>Settings</span>
           </button>
+          </div>
         </div>
       )}
     </div>
@@ -385,17 +387,19 @@ export const FloatingDock: React.FC = () => {
       <div className="fixed bottom-0 left-0 right-0 z-40 md:hidden pointer-events-none pb-[max(14px,env(safe-area-inset-bottom))] px-2.5 sm:px-5">
         <div className="max-w-[500px] mx-auto flex flex-col gap-2.5">
           {currentTrack && (
-            <MiniPlayerPill
-              track={currentTrack}
-              isPlaying={isPlaying}
-              onExpand={() => setPlayerOpen(true)}
-              onTogglePlay={() => void togglePlay()}
-              onNext={() => void nextTrack()}
-            />
+            <div className="relative z-10">
+              <MiniPlayerPill
+                track={currentTrack}
+                isPlaying={isPlaying}
+                onExpand={() => setPlayerOpen(true)}
+                onTogglePlay={() => void togglePlay()}
+                onNext={() => void nextTrack()}
+              />
+            </div>
           )}
 
           {/* BeatWave Floating Pill Tab Bar + Detached Circular Search & Settings Buttons */}
-          <div className="flex items-center gap-1.5 sm:gap-2 pointer-events-auto">
+          <div className="relative z-20 flex items-center gap-1.5 sm:gap-2 pointer-events-auto">
             <nav
               aria-label="Mobile primary navigation"
               className="flex-1 min-w-0 liquid-chrome glass-sheen rounded-full p-1 flex items-center justify-between"
