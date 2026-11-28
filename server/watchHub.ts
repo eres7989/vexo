@@ -792,7 +792,7 @@ async function fetchAsianDramasCatalog(): Promise<CinemaItem[]> {
     // non-fatal drama catalog fetch
   }
 
-  // Fallback to TVMaze top K-Dramas & C-Dramas when dramanice.cl is unreachable from cloud IPs
+  // Fallback to TVMaze top K-Dramas & C-Dramas (batched gently to avoid TVMaze 429 rate limits)
   if (items.length < 6) {
     const fallbackTitles = [
       'Crash Landing on You',
@@ -820,28 +820,20 @@ async function fetchAsianDramasCatalog(): Promise<CinemaItem[]> {
       'Meteor Garden',
       'Joy of Life',
     ];
-    const results = await Promise.allSettled(
-      fallbackTitles.map((q) =>
-        fetch(`https://api.tvmaze.com/singlesearch/shows?q=${encodeURIComponent(q)}`, {
-          headers: { 'User-Agent': CINEMA_USER_AGENT, Accept: 'application/json' },
-          signal: AbortSignal.timeout(6000),
-        }).then((r) => (r.ok ? (r.json() as Promise<any>) : null))
-      )
-    );
-    for (const r of results) {
-      if (items.length >= 24) break;
-      if (r.status !== 'fulfilled' || !r.value) continue;
-      const show = r.value;
+
+    const pushTvMazeShow = (show: any) => {
+      if (!show || items.length >= 24) return;
       const title = String(show.name || '').trim();
       const key = normalizeTitleKey(title);
       const poster = String(show.image?.original || show.image?.medium || '').trim();
-      if (!title || !key || seen.has(key) || !poster) continue;
+      if (!title || !key || seen.has(key) || !poster) return;
       seen.add(key);
       const imdbId =
         typeof show.externals?.imdb === 'string' && IMDB_ID_RE.test(show.externals.imdb)
           ? show.externals.imdb
           : undefined;
-      const year = typeof show.premiered === 'string' ? Number(show.premiered.slice(0, 4)) || undefined : undefined;
+      const year =
+        typeof show.premiered === 'string' ? Number(show.premiered.slice(0, 4)) || undefined : undefined;
       const ratingNum = typeof show.rating?.average === 'number' ? show.rating.average : undefined;
       items.push({
         id: imdbId || `tvmaze-${show.id}`,
@@ -854,10 +846,33 @@ async function fetchAsianDramasCatalog(): Promise<CinemaItem[]> {
         banner: poster,
         ...(year ? { year } : {}),
         rating: ratingNum ? `${ratingNum.toFixed(1)} ★` : 'DRAMA',
-        genres: Array.isArray(show.genres) && show.genres.length > 0 ? show.genres.slice(0, 3) : ['Asian Drama', 'Series'],
-        description: String(show.summary || '').replace(/<[^>]+>/g, '').trim() || `${title} — Asian Drama Series.`,
+        genres:
+          Array.isArray(show.genres) && show.genres.length > 0
+            ? show.genres.slice(0, 3)
+            : ['Asian Drama', 'Series'],
+        description:
+          String(show.summary || '').replace(/<[^>]+>/g, '').trim() || `${title} — Asian Drama Series.`,
         source: 'tvmaze',
       });
+    };
+
+    const BATCH_SIZE = 3;
+    for (let i = 0; i < fallbackTitles.length && items.length < 24; i += BATCH_SIZE) {
+      const batch = fallbackTitles.slice(i, i + BATCH_SIZE);
+      const results = await Promise.allSettled(
+        batch.map((q) =>
+          fetch(`https://api.tvmaze.com/singlesearch/shows?q=${encodeURIComponent(q)}`, {
+            headers: { 'User-Agent': CINEMA_USER_AGENT, Accept: 'application/json' },
+            signal: AbortSignal.timeout(6000),
+          }).then((r) => (r.ok ? (r.json() as Promise<any>) : null))
+        )
+      );
+      for (const r of results) {
+        if (r.status === 'fulfilled' && r.value) pushTvMazeShow(r.value);
+      }
+      if (i + BATCH_SIZE < fallbackTitles.length && items.length < 24) {
+        await new Promise((r) => setTimeout(r, 450));
+      }
     }
   }
 
