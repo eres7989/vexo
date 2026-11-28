@@ -704,7 +704,7 @@ export const CinemaPlayerModal: React.FC = () => {
       ? tvEpisodeList
       : activeCinema.episodes || [];
 
-  const canDownloadTorrents = activeCinema.source !== 'local' && activeCinema.kind !== 'anime';
+  const canDownloadTorrents = activeCinema.source !== 'local';
   const scrollToDownloads = () => {
     document.getElementById('cinema-downloads')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
@@ -1225,7 +1225,7 @@ export const CinemaPlayerModal: React.FC = () => {
                   Fullscreen
                 </button>
               )}
-              {canDownloadTorrents && !(streamEmbedUrl && !showTrailer && !resolvedUrl) && (
+              {canDownloadTorrents && (!(streamEmbedUrl && !showTrailer && !resolvedUrl) || activeCinema.kind === 'anime') && (
                 <button
                   type="button"
                   onClick={scrollToDownloads}

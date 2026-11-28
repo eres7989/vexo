@@ -124,6 +124,7 @@ export const CinemaDownloadPanel: React.FC<CinemaDownloadPanelProps> = ({
     if (effectiveTmdb) params.set('tmdbId', String(effectiveTmdb));
     params.set('title', cinema.title);
     params.set('type', isTv ? 'tv' : 'movie');
+    params.set('kind', mediaKind);
     if (isTv) {
       params.set('season', String(season || 1));
       if (!packOnly) {

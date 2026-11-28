@@ -1263,6 +1263,145 @@ function sortAndDedupeReleases(releases: TorrentRelease[]): TorrentRelease[] {
   });
 }
 
+function parseQualityFromTitle(title: string): string | null {
+  if (/2160p|4k|uhd/i.test(title)) return '2160p';
+  if (/1080p/i.test(title)) return '1080p';
+  if (/720p/i.test(title)) return '720p';
+  if (/480p/i.test(title)) return '480p';
+  return null;
+}
+
+function decodeXmlEntities(raw: string): string {
+  return raw
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'");
+}
+
+async function fetchNyaaAnimeReleases(
+  title: string,
+  episode?: number,
+  packOnly?: boolean
+): Promise<TorrentRelease[]> {
+  const cleanTitle = title.replace(/[:!?]+/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!cleanTitle) return [];
+  const epStr =
+    !packOnly && typeof episode === 'number' && episode > 0
+      ? ` ${String(episode).padStart(2, '0')}`
+      : '';
+  const query = `${cleanTitle}${epStr}`;
+
+  try {
+    const res = await fetch(
+      `https://nyaa.si/?page=rss&q=${encodeURIComponent(query)}&c=1_2&f=0`,
+      {
+        headers: { 'User-Agent': USER_AGENT },
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      }
+    );
+    if (!res.ok) return [];
+    const xml = await res.text();
+    const releases: TorrentRelease[] = [];
+    const items = xml.matchAll(/<item>([\s\S]*?)<\/item>/gi);
+    for (const match of items) {
+      if (releases.length >= 25) break;
+      const block = match[1];
+      const tag = (name: string) => {
+        const m = new RegExp(`<${name}[^>]*>([\\s\\S]*?)<\\/${name}>`, 'i').exec(block);
+        return m ? decodeXmlEntities(m[1].replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1').trim()) : '';
+      };
+      const rawTitle = tag('title');
+      const torrentLink = tag('link');
+      const infoHash = tag('nyaa:infoHash').toLowerCase();
+      const seeders = Number(tag('nyaa:seeders') || 0);
+      const leechers = Number(tag('nyaa:leechers') || 0);
+      const sizeLabel = tag('nyaa:size');
+      const trusted = tag('nyaa:trusted').toLowerCase() === 'yes';
+      if (!rawTitle || !INFO_HASH_RE.test(infoHash)) continue;
+
+      const quality = parseQualityFromTitle(rawTitle);
+      const magnetUrl = `magnet:?xt=urn:btih:${infoHash}&dn=${encodeURIComponent(rawTitle)}`;
+      releases.push({
+        id: `nyaa-${infoHash}`,
+        infoHash,
+        rawTitle,
+        quality,
+        sizeLabel: sizeLabel || undefined,
+        seeders: Number.isFinite(seeders) ? seeders : 0,
+        leechers: Number.isFinite(leechers) ? leechers : 0,
+        qualityScore: quality === '1080p' ? 90 : quality === '720p' ? 70 : 50,
+        verified: trusted,
+        releaseGroup: /^\[([^\]]+)\]/.exec(rawTitle)?.[1] || 'Nyaa',
+        episode: episode ?? null,
+        magnetUrl,
+        torrentUrl: torrentLink.startsWith('https://nyaa.si/download/') ? torrentLink : null,
+        source: 'nyaa',
+      });
+    }
+    return releases;
+  } catch {
+    return [];
+  }
+}
+
+async function fetchSubsPleaseReleases(
+  title: string,
+  episode?: number
+): Promise<TorrentRelease[]> {
+  const cleanTitle = title.replace(/[:!?]+/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!cleanTitle) return [];
+  try {
+    const res = await fetch(
+      `https://subsplease.org/api/?f=search&tz=UTC&s=${encodeURIComponent(cleanTitle)}`,
+      {
+        headers: { 'User-Agent': USER_AGENT, Accept: 'application/json' },
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      }
+    );
+    if (!res.ok) return [];
+    const data = (await res.json()) as Record<
+      string,
+      {
+        show?: string;
+        episode?: string;
+        downloads?: { res?: string; magnet?: string }[];
+      }
+    >;
+    if (!data || typeof data !== 'object') return [];
+
+    const releases: TorrentRelease[] = [];
+    for (const [key, entry] of Object.entries(data)) {
+      const epNum = Number(entry?.episode);
+      if (episode && Number.isFinite(epNum) && epNum !== episode) continue;
+      const downloads = Array.isArray(entry?.downloads) ? entry.downloads : [];
+      for (const dl of downloads) {
+        const magnet = (dl?.magnet || '').trim();
+        if (!magnet.startsWith('magnet:?')) continue;
+        const hashMatch = /btih:([a-f0-9]{40})/i.exec(magnet);
+        const infoHash = hashMatch ? hashMatch[1].toLowerCase() : undefined;
+        const resLabel = dl?.res ? `${dl.res}p` : null;
+        releases.push({
+          id: `sp-${key}-${dl?.res || 'hd'}`,
+          infoHash,
+          rawTitle: `[SubsPlease] ${entry?.show || cleanTitle} - ${entry?.episode || ''} (${resLabel || 'HD'})`,
+          quality: resLabel,
+          verified: true,
+          releaseGroup: 'SubsPlease',
+          episode: Number.isFinite(epNum) ? epNum : null,
+          qualityScore: resLabel === '1080p' ? 92 : resLabel === '720p' ? 72 : 52,
+          magnetUrl: magnet,
+          source: 'subsplease',
+        });
+      }
+    }
+    return releases.slice(0, 20);
+  } catch {
+    return [];
+  }
+}
+
 /**
  * Fetches torrent and magnet releases for a movie or TV series/episode from TorrentClaw,
  * combining Stremio instant-magnet streams with `/api/v1/search` full metadata & season packs.
@@ -1272,12 +1411,14 @@ export async function getCinemaTorrents(params: {
   tmdbId?: number;
   title?: string;
   type?: 'movie' | 'tv';
+  kind?: 'movie' | 'anime';
   season?: number;
   episode?: number;
   packOnly?: boolean;
   apiKey?: string;
 }): Promise<CinemaTorrentsResponse> {
   const type: 'movie' | 'tv' = params.type === 'tv' ? 'tv' : 'movie';
+  const isAnime = params.kind === 'anime';
   const season =
     typeof params.season === 'number' && Number.isInteger(params.season) && params.season > 0
       ? params.season
@@ -1297,6 +1438,7 @@ export async function getCinemaTorrents(params: {
 
   const cacheKey = [
     'torrents',
+    isAnime ? 'anime' : 'cinema',
     type,
     params.imdbId?.trim() || '',
     tmdbId || '',
@@ -1355,7 +1497,7 @@ export async function getCinemaTorrents(params: {
 
   const searchPath = shouldQuerySearch ? buildSearchPath() : null;
 
-  const [stremioRes, searchResInitial] = await Promise.all([
+  const [stremioRes, searchResInitial, animeNyaa, animeSubsPlease] = await Promise.all([
     stremioPath
       ? fetchOriginJson<StremioStreamsResponse>(TORRENTCLAW_ORIGIN, stremioPath, {
           apiKey: key,
@@ -1366,6 +1508,12 @@ export async function getCinemaTorrents(params: {
           apiKey: key,
         }).catch(() => null)
       : Promise.resolve(null),
+    isAnime && titleInput
+      ? fetchNyaaAnimeReleases(titleInput, episode, packOnly)
+      : Promise.resolve([]),
+    isAnime && titleInput && !packOnly
+      ? fetchSubsPleaseReleases(titleInput, episode)
+      : Promise.resolve([]),
   ]);
 
   const stremioReleases: TorrentRelease[] = [];
@@ -1443,8 +1591,13 @@ export async function getCinemaTorrents(params: {
     }
   }
 
-  // Prefer search releases (richer metadata + season packs when API key present), merged with Stremio trackers/streams
-  const releases = sortAndDedupeReleases([...searchReleases, ...stremioReleases]);
+  // Prefer search releases (richer metadata + season packs when API key present), merged with Stremio & anime releases
+  const releases = sortAndDedupeReleases([
+    ...animeSubsPlease,
+    ...animeNyaa,
+    ...searchReleases,
+    ...stremioReleases,
+  ]);
 
   const notice = hasApiKey
     ? null

@@ -1510,6 +1510,7 @@ app.get('/api/cinema/torrents', async (req, res) => {
   const tmdbId = Number.isFinite(rawTmdb) && rawTmdb > 0 ? Math.trunc(rawTmdb) : undefined;
   const title = String(req.query.title || '').trim() || undefined;
   const type = String(req.query.type || 'movie').trim().toLowerCase() === 'tv' ? 'tv' : 'movie';
+  const kind = String(req.query.kind || '').trim().toLowerCase() === 'anime' ? 'anime' : 'movie';
   const rawSeason = Number(req.query.season);
   const season = Number.isInteger(rawSeason) && rawSeason > 0 ? rawSeason : undefined;
   const rawEpisode = Number(req.query.episode);
@@ -1529,6 +1530,7 @@ app.get('/api/cinema/torrents', async (req, res) => {
       tmdbId,
       title,
       type,
+      kind,
       season,
       episode,
       packOnly,
