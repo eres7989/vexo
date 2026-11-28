@@ -5,6 +5,8 @@ import {
   Cloud,
   CloudOff,
   Disc3,
+  Eye,
+  EyeOff,
   Film,
   FolderSearch,
   Heart,
@@ -205,6 +207,7 @@ export const SettingsModal: React.FC = () => {
   const [authMode, setAuthMode] = useState<'signin' | 'signup'>('signin');
   const [authEmail, setAuthEmail] = useState('');
   const [authPassword, setAuthPassword] = useState('');
+  const [showAuthPassword, setShowAuthPassword] = useState(false);
   const [authBusy, setAuthBusy] = useState(false);
   const [authNotice, setAuthNotice] = useState<{ ok: boolean; msg: string } | null>(null);
 
@@ -421,16 +424,26 @@ export const SettingsModal: React.FC = () => {
                   aria-label="Cloud sync email"
                   className="w-full sm:w-auto sm:flex-1 min-w-0 sm:min-w-[170px] bg-[#141418] text-white placeholder:text-white/35 border border-white/20 rounded-full px-4 py-2.5 sm:py-2 text-xs outline-none focus:border-emerald-400"
                 />
-                <input
-                  type="password"
-                  required
-                  minLength={6}
-                  value={authPassword}
-                  onChange={(e) => setAuthPassword(e.target.value)}
-                  placeholder="Password (6+ chars)"
-                  aria-label="Cloud sync password"
-                  className="w-full sm:w-auto sm:flex-1 min-w-0 sm:min-w-[150px] bg-[#141418] text-white placeholder:text-white/35 border border-white/20 rounded-full px-4 py-2.5 sm:py-2 text-xs outline-none focus:border-emerald-400"
-                />
+                <div className="relative w-full sm:w-auto sm:flex-1 min-w-0 sm:min-w-[150px]">
+                  <input
+                    type={showAuthPassword ? 'text' : 'password'}
+                    required
+                    minLength={6}
+                    value={authPassword}
+                    onChange={(e) => setAuthPassword(e.target.value)}
+                    placeholder="Password (6+ chars)"
+                    aria-label="Cloud sync password"
+                    className="w-full bg-[#141418] text-white placeholder:text-white/35 border border-white/20 rounded-full pl-4 pr-9 py-2.5 sm:py-2 text-xs outline-none focus:border-emerald-400"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowAuthPassword((v) => !v)}
+                    aria-label={showAuthPassword ? 'Hide password' : 'Show password'}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-white/55 hover:text-white cursor-pointer"
+                  >
+                    {showAuthPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                  </button>
+                </div>
                 <button
                   type="submit"
                   disabled={authBusy}

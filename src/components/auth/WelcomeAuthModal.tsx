@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Loader2, Lock, User, X } from 'lucide-react';
+import { Eye, EyeOff, Loader2, Lock, User, X } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
 
 const DISMISS_KEY = 'vexo_auth_prompt_dismissed';
@@ -18,6 +18,7 @@ export const WelcomeAuthModal: React.FC = () => {
   const [mode, setMode] = useState<'signup' | 'signin'>('signup');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
 
@@ -160,15 +161,23 @@ export const WelcomeAuthModal: React.FC = () => {
           <div className="relative">
             <Lock className="w-4 h-4 text-white/45 absolute left-3.5 top-1/2 -translate-y-1/2" />
             <input
-              type="password"
+              type={showPassword ? 'text' : 'password'}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="Password (6+ chars)"
               autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
               minLength={6}
               required
-              className="w-full rounded-full bg-white/10 border border-white/15 pl-10 pr-4 py-2.5 text-sm text-white placeholder:text-white/45 focus:outline-none focus:border-white/40"
+              className="w-full rounded-full bg-white/10 border border-white/15 pl-10 pr-10 py-2.5 text-sm text-white placeholder:text-white/45 focus:outline-none focus:border-white/40"
             />
+            <button
+              type="button"
+              onClick={() => setShowPassword((v) => !v)}
+              aria-label={showPassword ? 'Hide password' : 'Show password'}
+              className="absolute right-3 top-1/2 -translate-y-1/2 text-white/55 hover:text-white cursor-pointer"
+            >
+              {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+            </button>
           </div>
 
           {notice && (
