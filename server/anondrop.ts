@@ -98,3 +98,35 @@ export async function uploadBufferToAnonDrop(params: {
     key: issuedKey,
   };
 }
+
+export async function resolveAnonDropDirectUrl(shareUrl: string): Promise<string | null> {
+  let parsed: URL;
+  try {
+    parsed = new URL(shareUrl.trim());
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== 'https:' || parsed.hostname.toLowerCase() !== 'anondrop.net') {
+    return null;
+  }
+  if (parsed.searchParams.get('download') === 'true') {
+    return parsed.toString();
+  }
+
+  try {
+    const res = await fetch(parsed.toString(), {
+      headers: { 'User-Agent': UA },
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!res.ok) {
+      await res.body?.cancel().catch(() => {});
+      return null;
+    }
+    const html = await res.text();
+    const match = /href=["']([^"']+\?download=true)["']/i.exec(html);
+    if (!match?.[1]) return null;
+    return new URL(match[1], ANONDROP_ORIGIN).toString();
+  } catch {
+    return null;
+  }
+}

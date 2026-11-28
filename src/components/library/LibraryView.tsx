@@ -475,7 +475,10 @@ export const LibraryView: React.FC = () => {
       }
     }
 
-    const url = (entry.downloadUrl || '').trim();
+    const rawUrl = (entry.downloadUrl || '').trim();
+    const url = /^https:\/\/anondrop\.net\//i.test(rawUrl)
+      ? `/api/cloud/download?url=${encodeURIComponent(rawUrl)}&filename=${encodeURIComponent(entry.filename || 'vexo-file')}`
+      : rawUrl;
     if (!isSafeDownloadUrl(url)) {
       setNotice({ tone: 'error', message: 'Cannot re-download: invalid or unsupported URL.' });
       return;
@@ -992,7 +995,7 @@ export const LibraryView: React.FC = () => {
           <div className="flex flex-wrap items-center gap-1.5">
             <KindBadge kind={entry.kind} />
             <span className="text-[10px] font-semibold uppercase px-2 py-0.5 rounded-full bg-white/10 text-white/75 shrink-0">
-              {entry.source || 'file'}
+              {entry.source === 'anondrop-cloud' ? 'cloud' : entry.source || 'file'}
             </span>
             <span className="text-[11px] text-white/50 shrink-0">
               {formatRelativeTime(entry.downloadedAt)}

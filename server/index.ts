@@ -65,7 +65,7 @@ import {
   handleMangaImageProxy,
 } from './manga.js';
 import { buildStoreZip, sanitizeDownloadFilename } from './cbz.js';
-import { registerAnonDropKey, uploadBufferToAnonDrop } from './anondrop.js';
+import { registerAnonDropKey, resolveAnonDropDirectUrl, uploadBufferToAnonDrop } from './anondrop.js';
 
 const app = express();
 app.disable('x-powered-by');
@@ -2911,6 +2911,43 @@ app.post('/api/cloud/anondrop/upload', async (req, res) => {
     res.json({ ...uploaded, filename });
   } catch (err) {
     res.status(502).json({ error: err instanceof Error ? err.message : 'Cloud upload failed' });
+  }
+});
+
+app.get('/api/cloud/download', async (req, res) => {
+  const rawUrl = String(req.query.url || '').trim();
+  const filename = sanitizeDownloadFilename(String(req.query.filename || 'vexo-file'), '').replace(/\.$/, '') || 'vexo-file.bin';
+  if (!rawUrl) {
+    res.status(400).json({ error: 'Missing url' });
+    return;
+  }
+  try {
+    const directUrl = await resolveAnonDropDirectUrl(rawUrl);
+    if (!directUrl) {
+      res.status(400).json({ error: 'Unsupported cloud URL' });
+      return;
+    }
+    const upstream = await fetch(directUrl, {
+      headers: {
+        'User-Agent':
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+      },
+      signal: AbortSignal.timeout(45000),
+    });
+    if (!upstream.ok || !upstream.body) {
+      await upstream.body?.cancel().catch(() => {});
+      res.status(502).json({ error: `Cloud download failed (${upstream.status})` });
+      return;
+    }
+    res.setHeader('Content-Type', upstream.headers.get('content-type') || 'application/octet-stream');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    const len = upstream.headers.get('content-length');
+    if (len) res.setHeader('Content-Length', len);
+    const { Readable } = await import('node:stream');
+    Readable.fromWeb(upstream.body as any).pipe(res);
+  } catch {
+    if (!res.headersSent) res.status(502).json({ error: 'Cloud download failed' });
   }
 });
 
