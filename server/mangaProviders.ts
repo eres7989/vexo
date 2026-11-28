@@ -5,6 +5,8 @@ import type { MangaDetailResult, MangaPagesResult } from './manga.js';
 export const WEEBCENTRAL_ORIGIN = 'https://weebcentral.com';
 export const MANGAKATANA_ORIGIN = 'https://mangakatana.com';
 export const WEBTOONCLUB_ORIGIN = 'https://webtoonclub.com';
+export const WEBTOONS_ORIGIN = 'https://www.webtoons.com';
+export const BAETOON_ORIGIN = 'https://baetoon.com';
 
 export interface MangaProviderDeps {
   fetchUpstreamHtml: (
@@ -62,6 +64,11 @@ function isSafeSegment(value: string, pattern: RegExp = STRICT_SLUG_RE): boolean
     !value.startsWith('.') &&
     !value.endsWith('.')
   );
+}
+
+function isMatureMangaText(text: string | null | undefined): boolean {
+  const val = (text || '').trim();
+  return Boolean(val) && (NSFW_TOKEN_RE.test(val) || NSFW_EXACT_SUBSTR_RE.test(val));
 }
 
 function resolveAbsUrl(raw: string | undefined, baseOrigin: string): string {
@@ -273,6 +280,42 @@ export function parseWebtoonClubChapterId(
     return null;
   }
   return { slug, chapSeg };
+}
+
+export function parseWebtoonsId(
+  rawId: string
+): { genre: string; slug: string; titleNo: string } | null {
+  const match = /^wt-([a-z0-9._-]+)--([a-z0-9._-]+)--(\d{1,10})$/i.exec(rawId.trim());
+  if (!match) return null;
+  const [, genre, slug, titleNo] = match;
+  if (!isSafeSegment(genre.toLowerCase(), STRICT_SLUG_RE) || !isSafeSegment(slug.toLowerCase(), STRICT_SLUG_RE)) {
+    return null;
+  }
+  return { genre: genre.toLowerCase(), slug: slug.toLowerCase(), titleNo };
+}
+
+export function parseWebtoonsChapterId(
+  rawId: string
+): { genre: string; slug: string; titleNo: string; episodeNo: string } | null {
+  const match = /^wtchap-([a-z0-9._-]+)--([a-z0-9._-]+)--(\d{1,10})--(\d{1,10})$/i.exec(rawId.trim());
+  if (!match) return null;
+  const [, genre, slug, titleNo, episodeNo] = match;
+  if (!isSafeSegment(genre.toLowerCase(), STRICT_SLUG_RE) || !isSafeSegment(slug.toLowerCase(), STRICT_SLUG_RE)) {
+    return null;
+  }
+  return { genre: genre.toLowerCase(), slug: slug.toLowerCase(), titleNo, episodeNo };
+}
+
+export function parseBaeToonId(rawId: string): string | null {
+  const clean = rawId.trim();
+  if (!clean.startsWith('bt-')) return null;
+  const slug = clean.slice('bt-'.length).trim();
+  return isSafeSegment(slug, STRICT_SLUG_RE) ? slug : null;
+}
+
+export function parseBaeToonChapterId(rawId: string): string | null {
+  const match = /^btchap-([a-f0-9]{16,40})$/i.exec(rawId.trim());
+  return match ? match[1].toLowerCase() : null;
 }
 
 // ---------------- Provider Factory ----------------
@@ -1182,6 +1225,378 @@ export function createMangaProviders(deps: MangaProviderDeps) {
     return { pages, title };
   }
 
+  // ---------------- Webtoons (Official LINE Webtoon English) ----------------
+  function parseWebtoonsSeriesHref(
+    rawHref: string | undefined
+  ): { genre: string; slug: string; titleNo: string } | null {
+    const abs = resolveAbsUrl(rawHref, WEBTOONS_ORIGIN);
+    if (!abs) return null;
+    try {
+      const parsed = new URL(abs);
+      if (parsed.hostname !== 'www.webtoons.com' && parsed.hostname !== 'webtoons.com') return null;
+      const m = /^\/en\/([a-z0-9._-]+)\/([a-z0-9._-]+)\/list\/?$/i.exec(parsed.pathname);
+      const titleNo = parsed.searchParams.get('title_no')?.trim() || '';
+      if (!m || !/^\d{1,10}$/.test(titleNo)) return null;
+      const genre = m[1].toLowerCase();
+      const slug = m[2].toLowerCase();
+      if (!isSafeSegment(genre, STRICT_SLUG_RE) || !isSafeSegment(slug, STRICT_SLUG_RE)) return null;
+      return { genre, slug, titleNo };
+    } catch {
+      return null;
+    }
+  }
+
+  async function searchWebtoons(query: string, genreFilter?: string): Promise<MangaItem[]> {
+    const url = query.trim()
+      ? `${WEBTOONS_ORIGIN}/en/search?keyword=${encodeURIComponent(query.trim())}`
+      : `${WEBTOONS_ORIGIN}/en/originals`;
+    const res = await fetchUpstreamHtml(url, `${WEBTOONS_ORIGIN}/en/`);
+    if (res.status >= 400 || !res.html) return [];
+
+    const $ = load(res.html);
+    const items: MangaItem[] = [];
+    const seen = new Set<string>();
+
+    $('a[href*="/list?title_no="]').each((_i, el) => {
+      if (items.length >= 28) return false;
+      const link = $(el);
+      const parsed = parseWebtoonsSeriesHref(link.attr('href'));
+      if (!parsed) return;
+      const id = `wt-${parsed.genre}--${parsed.slug}--${parsed.titleNo}`;
+      if (seen.has(id)) return;
+
+      const rawSubj = cleanText(link.find('.subj, .title, h3, h4').first().text());
+      const fallbackText = cleanText(link.text()).replace(/^(?:UP|NEW)\s+/i, '');
+      const title = stripProviderBranding(rawSubj || fallbackText);
+      if (!title || title.length < 2) return;
+
+      const genreLabel = parsed.genre
+        .replace(/-/g, ' ')
+        .replace(/\b\w/g, (c) => c.toUpperCase());
+      if (isMatureMangaText(title) || isMatureMangaText(parsed.slug)) return;
+      if (
+        genreFilter &&
+        genreFilter.toLowerCase() !== 'all' &&
+        !genreLabel.toLowerCase().includes(genreFilter.toLowerCase())
+      ) {
+        return;
+      }
+
+      const imgEl = link.find('img').first();
+      const rawCover = pickElementImageUrl(imgEl, WEBTOONS_ORIGIN);
+      const cover = wrapMangaImageUrl(rawCover, `${WEBTOONS_ORIGIN}/`);
+      if (!cover) return;
+
+      seen.add(id);
+      items.push({
+        id,
+        title,
+        subtitle: `${genreLabel} • Webtoon`,
+        cover,
+        banner: cover,
+        genres: [genreLabel],
+        status: 'Ongoing',
+        description: `${title} (${genreLabel})`,
+        source: 'webtoons',
+      });
+    });
+
+    return items;
+  }
+
+  async function getWebtoonsDetail(
+    genre: string,
+    slug: string,
+    titleNo: string
+  ): Promise<MangaDetailResult | null> {
+    if (isMatureMangaText(slug)) return null;
+    const listUrl = `${WEBTOONS_ORIGIN}/en/${encodeURIComponent(genre)}/${encodeURIComponent(slug)}/list?title_no=${encodeURIComponent(titleNo)}`;
+    const res = await fetchUpstreamHtml(listUrl, `${WEBTOONS_ORIGIN}/en/`);
+    if (res.status === 404) return null;
+    if (res.status >= 500 || !res.html) {
+      throw new Error(`Webtoons detail upstream error (${res.status})`);
+    }
+
+    const $ = load(res.html);
+    const title =
+      stripProviderBranding(cleanText($('h1.subj, .info h1, h1').first().text())) ||
+      slug.replace(/-/g, ' ');
+    if (!title || isMatureMangaText(title)) return null;
+
+    const genreLabel =
+      cleanText($('.info .genre, .genre').first().text()) ||
+      genre.replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+    if (isMatureMangaText(genreLabel)) return null;
+
+    const description =
+      stripProviderBranding(cleanText($('p.summary').first().text())) || `${title} — Manhwa`;
+    const rawCover =
+      pickElementImageUrl($('.detail_body .thmb img, .thmb img').first(), WEBTOONS_ORIGIN) ||
+      $('meta[property="og:image"]').attr('content') ||
+      '';
+    const cover = wrapMangaImageUrl(rawCover, `${WEBTOONS_ORIGIN}/`);
+
+    const byEp = new Map<number, MangaChapter>();
+    $('#_listUl a[href*="/viewer?"]').each((_i, el) => {
+      const href = $(el).attr('href') || '';
+      const abs = resolveAbsUrl(href, WEBTOONS_ORIGIN);
+      if (!abs) return;
+      let epNo = '';
+      try {
+        epNo = new URL(abs).searchParams.get('episode_no')?.trim() || '';
+      } catch {
+        return;
+      }
+      if (!/^\d{1,10}$/.test(epNo)) return;
+      const num = Number(epNo);
+      if (byEp.has(num)) return;
+      const epTitle = stripProviderBranding(cleanText($(el).find('.subj span, .subj').first().text()));
+      const chapterLabel = `Episode ${num}`;
+      byEp.set(num, {
+        id: `wtchap-${genre}--${slug}--${titleNo}--${epNo}`,
+        title: epTitle || chapterLabel,
+        number: num,
+        chapterLabel,
+      });
+    });
+
+    const chapters = Array.from(byEp.values()).sort((a, b) => a.number - b.number);
+    const latestChapter =
+      chapters.length > 0 ? chapters[chapters.length - 1].chapterLabel : undefined;
+
+    const manga: MangaItem = {
+      id: `wt-${genre}--${slug}--${titleNo}`,
+      title,
+      subtitle: chapters.length > 0 ? `${chapters.length} Episodes` : `${genreLabel} • Webtoon`,
+      cover,
+      banner: cover,
+      genres: [genreLabel],
+      status: 'Ongoing',
+      description,
+      latestChapter,
+      source: 'webtoons',
+      chapters,
+    };
+
+    return { manga, chapters };
+  }
+
+  async function getWebtoonsPages(
+    genre: string,
+    slug: string,
+    titleNo: string,
+    episodeNo: string
+  ): Promise<MangaPagesResult | null> {
+    if (isMatureMangaText(slug)) return null;
+    const viewerUrl = `${WEBTOONS_ORIGIN}/en/${encodeURIComponent(genre)}/${encodeURIComponent(slug)}/episode-${encodeURIComponent(episodeNo)}/viewer?title_no=${encodeURIComponent(titleNo)}&episode_no=${encodeURIComponent(episodeNo)}`;
+    const res = await fetchUpstreamHtml(viewerUrl, `${WEBTOONS_ORIGIN}/en/`);
+    if (res.status === 404) return null;
+    if (res.status >= 500 || !res.html) {
+      throw new Error(`Webtoons pages upstream error (${res.status})`);
+    }
+
+    const $ = load(res.html);
+    const epTitle = stripProviderBranding(cleanText($('.subj_episode').first().text()));
+    const pages: string[] = [];
+    const seen = new Set<string>();
+
+    $('#_imageList img._images').each((_i, el) => {
+      const rawUrl = resolveAbsUrl($(el).attr('data-url') || $(el).attr('src'), WEBTOONS_ORIGIN);
+      if (!rawUrl || rawUrl.includes('bg_transparency')) return;
+      const proxied = wrapMangaImageUrl(rawUrl, `${WEBTOONS_ORIGIN}/`);
+      if (!proxied || seen.has(proxied)) return;
+      seen.add(proxied);
+      pages.push(proxied);
+    });
+
+    return {
+      pages,
+      title: epTitle || `Episode ${episodeNo}`,
+    };
+  }
+
+  // ---------------- BaeToon ----------------
+  function parseBaeToonHref(rawHref: string | undefined): string | null {
+    const abs = resolveAbsUrl(rawHref, BAETOON_ORIGIN);
+    if (!abs) return null;
+    try {
+      const parsed = new URL(abs);
+      if (parsed.hostname !== 'baetoon.com' && parsed.hostname !== 'www.baetoon.com') return null;
+      const m = /^\/title-detail\/([a-z0-9._-]+)\/?$/i.exec(parsed.pathname);
+      if (!m) return null;
+      const slug = m[1].toLowerCase();
+      return isSafeSegment(slug, STRICT_SLUG_RE) ? slug : null;
+    } catch {
+      return null;
+    }
+  }
+
+  async function searchBaeToon(query: string, genreFilter?: string): Promise<MangaItem[]> {
+    const url = query.trim()
+      ? `${BAETOON_ORIGIN}/search?q=${encodeURIComponent(query.trim())}`
+      : `${BAETOON_ORIGIN}/`;
+    const res = await fetchUpstreamHtml(url, `${BAETOON_ORIGIN}/`);
+    if (res.status >= 400 || !res.html) return [];
+
+    const $ = load(res.html);
+    const cardMap = new Map<string, { title: string; cover: string }>();
+
+    $('a[href^="/title-detail/"]').each((_i, el) => {
+      const link = $(el);
+      const slug = parseBaeToonHref(link.attr('href'));
+      if (!slug || isMatureMangaText(slug)) return;
+      const entry = cardMap.get(slug) || { title: '', cover: '' };
+
+      const imgEl = link.find('img').first();
+      if (imgEl.length > 0 && !entry.cover) {
+        const rawImg = pickElementImageUrl(imgEl, BAETOON_ORIGIN);
+        if (rawImg) entry.cover = wrapMangaImageUrl(rawImg, `${BAETOON_ORIGIN}/`);
+      }
+
+      const candidateTitle = stripProviderBranding(
+        cleanText(link.find('h2, h3, h4, p').first().text() || imgEl.attr('alt') || '')
+      );
+      if (
+        candidateTitle &&
+        candidateTitle.length >= 2 &&
+        !/^view title/i.test(candidateTitle) &&
+        !entry.title
+      ) {
+        entry.title = candidateTitle;
+      }
+      cardMap.set(slug, entry);
+    });
+
+    const items: MangaItem[] = [];
+    for (const [slug, info] of cardMap.entries()) {
+      if (items.length >= 24) break;
+      const fallbackTitle = slug
+        .replace(/-[a-f0-9]{20,}$/i, '')
+        .replace(/-/g, ' ')
+        .replace(/\b\w/g, (c) => c.toUpperCase());
+      const title = info.title || fallbackTitle;
+      if (!title || isMatureMangaText(title) || !info.cover) continue;
+      if (genreFilter && genreFilter.toLowerCase() !== 'all') {
+        const gLower = genreFilter.toLowerCase();
+        if (!title.toLowerCase().includes(gLower) && gLower !== 'manhwa') continue;
+      }
+
+      items.push({
+        id: `bt-${slug}`,
+        title,
+        subtitle: 'Manhwa',
+        cover: info.cover,
+        banner: info.cover,
+        genres: ['Manhwa'],
+        status: 'Ongoing',
+        description: `${title} — Manhwa`,
+        source: 'baetoon',
+      });
+    }
+    return items;
+  }
+
+  async function getBaeToonDetail(slug: string): Promise<MangaDetailResult | null> {
+    if (!isSafeSegment(slug, STRICT_SLUG_RE) || isMatureMangaText(slug)) return null;
+    const res = await fetchUpstreamHtml(
+      `${BAETOON_ORIGIN}/title-detail/${encodeURIComponent(slug)}`,
+      `${BAETOON_ORIGIN}/`
+    );
+    if (res.status === 404) return null;
+    if (res.status >= 500 || !res.html) {
+      throw new Error(`BaeToon detail upstream error (${res.status})`);
+    }
+
+    const $ = load(res.html);
+    const title =
+      stripProviderBranding(cleanText($('h1').first().text())) ||
+      slug.replace(/-[a-f0-9]{20,}$/i, '').replace(/-/g, ' ');
+    if (!title || isMatureMangaText(title)) return null;
+
+    const genres: string[] = [];
+    $('a[href*="genre="], .genre, [data-genre]').each((_i, el) => {
+      const g = cleanText($(el).text());
+      if (g && g.length < 28 && !genres.includes(g)) genres.push(g);
+    });
+    if (genres.some(isMatureMangaText)) return null;
+
+    const rawCover =
+      pickElementImageUrl($('img[src*="/covers/"]').first(), BAETOON_ORIGIN) ||
+      $('meta[property="og:image"]').attr('content') ||
+      '';
+    const cover = wrapMangaImageUrl(rawCover, `${BAETOON_ORIGIN}/`);
+    const description =
+      stripProviderBranding(
+        cleanText($('meta[name="description"]').attr('content') || $('p').first().text())
+      ) || `${title} — Manhwa`;
+
+    const byNum = new Map<number, MangaChapter>();
+    $('a[href^="/chapter-detail/"]').each((idx, el) => {
+      const href = $(el).attr('href') || '';
+      const m = /^\/chapter-detail\/([a-f0-9]{16,40})\/?$/i.exec(href.trim());
+      if (!m) return;
+      const chapHex = m[1].toLowerCase();
+      const rawText = stripProviderBranding(cleanText($(el).text()));
+      const numMatch = /(?:c\.?|ch\.?|chapter)\s*(\d+(?:\.\d+)?)/i.exec(rawText);
+      const parsedNum = numMatch ? Number(numMatch[1]) : idx + 1;
+      const number = Number.isFinite(parsedNum) ? parsedNum : idx + 1;
+      if (byNum.has(number)) return;
+      const chapterLabel = `Chapter ${number}`;
+      byNum.set(number, {
+        id: `btchap-${chapHex}`,
+        title: chapterLabel,
+        number,
+        chapterLabel,
+      });
+    });
+
+    const chapters = Array.from(byNum.values()).sort((a, b) => a.number - b.number);
+    const latestChapter =
+      chapters.length > 0 ? chapters[chapters.length - 1].chapterLabel : undefined;
+
+    const manga: MangaItem = {
+      id: `bt-${slug}`,
+      title,
+      subtitle: chapters.length > 0 ? `${chapters.length} Chapters` : 'Manhwa',
+      cover,
+      banner: cover,
+      genres: genres.length > 0 ? genres.slice(0, 5) : ['Manhwa'],
+      status: 'Ongoing',
+      description,
+      latestChapter,
+      source: 'baetoon',
+      chapters,
+    };
+
+    return { manga, chapters };
+  }
+
+  async function getBaeToonPages(chapHex: string): Promise<MangaPagesResult | null> {
+    if (!/^[a-f0-9]{16,40}$/i.test(chapHex)) return null;
+    const res = await fetchUpstreamHtml(
+      `${BAETOON_ORIGIN}/chapter-detail/${encodeURIComponent(chapHex)}`,
+      `${BAETOON_ORIGIN}/`
+    );
+    if (res.status === 404) return null;
+    if (res.status >= 500 || !res.html) {
+      throw new Error(`BaeToon pages upstream error (${res.status})`);
+    }
+
+    const pages: string[] = [];
+    const seen = new Set<string>();
+    const matches = res.html.matchAll(
+      /https:\/\/[a-z0-9.-]+\.[a-z]{2,}\/storage\/[^"'\s\\<>]+\.(?:webp|jpg|jpeg|png)/gi
+    );
+    for (const m of matches) {
+      const proxied = wrapMangaImageUrl(m[0], `${BAETOON_ORIGIN}/`);
+      if (!proxied || seen.has(proxied)) continue;
+      seen.add(proxied);
+      pages.push(proxied);
+    }
+
+    return { pages };
+  }
+
   return {
     searchWeebCentral,
     getWeebCentralDetail,
@@ -1192,5 +1607,11 @@ export function createMangaProviders(deps: MangaProviderDeps) {
     searchWebtoonClub,
     getWebtoonClubDetail,
     getWebtoonClubPages,
+    searchWebtoons,
+    getWebtoonsDetail,
+    getWebtoonsPages,
+    searchBaeToon,
+    getBaeToonDetail,
+    getBaeToonPages,
   };
 }

@@ -218,6 +218,8 @@ export interface MangaItem {
     | 'asurascans'
     | 'vortexscans'
     | 'mangadot'
+    | 'webtoons'
+    | 'baetoon'
     | 'mangadex';
   chapters?: MangaChapter[];
 }
