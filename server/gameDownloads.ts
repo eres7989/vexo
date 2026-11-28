@@ -44,6 +44,8 @@ function humanizeSlug(slug: string): string {
 
 let catalogCache: { items: DownloadableGameItem[]; expiresAt: number } | null = null;
 let catalogInflight: Promise<DownloadableGameItem[]> | null = null;
+const searchCache = new Map<string, { items: DownloadableGameItem[]; expiresAt: number }>();
+const SEARCH_TTL_MS = 10 * 60 * 1000;
 const detailCache = new Map<string, { detail: DownloadableGameDetail; expiresAt: number }>();
 
 function stripUpstreamBranding(text: string): string {
@@ -209,6 +211,69 @@ async function buildCatalog(): Promise<DownloadableGameItem[]> {
   return items;
 }
 
+async function fetchKryoSearch(query: string): Promise<DownloadableGameItem[]> {
+  const key = query.toLowerCase();
+  const cached = searchCache.get(key);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.items;
+  }
+
+  try {
+    const res = await fetch(
+      `${KRYO_ORIGIN}/api/games/search?q=${encodeURIComponent(query)}`,
+      {
+        headers: { 'User-Agent': UA, Accept: 'application/json' },
+        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+      }
+    );
+    if (!res.ok) {
+      await res.body?.cancel().catch(() => {});
+      return [];
+    }
+    const json = (await res.json()) as { results?: any[] };
+    const results = Array.isArray(json?.results) ? json.results : [];
+    const items: DownloadableGameItem[] = [];
+    const seen = new Set<string>();
+
+    for (const r of results) {
+      const slug = String(r?.slug || '').trim();
+      const title = stripUpstreamBranding(String(r?.title || ''));
+      const cover = toSafeHttps(r?.cover_horizontal || r?.cover);
+      const coverVertical = toSafeHttps(r?.cover_vertical) || cover;
+      if (!slug || !SLUG_RE.test(slug) || !title || seen.has(slug)) continue;
+      seen.add(slug);
+
+      const genres = Array.isArray(r?.genres)
+        ? r.genres.map((g: unknown) => String(g || '').trim()).filter(Boolean).slice(0, 3)
+        : [];
+      const dev = r?.developer ? String(r.developer).trim() : '';
+
+      items.push({
+        slug,
+        title,
+        cover,
+        coverVertical,
+        description:
+          stripUpstreamBranding(String(r?.short || r?.description || '')) ||
+          (dev ? `${title} by ${dev} — PC Game Download.` : `${title} — PC Game Download.`),
+        genres: genres.length > 0 ? genres : ['PC Game'],
+        ...(r?.download_size ? { downloadSize: String(r.download_size).trim() } : {}),
+      });
+    }
+
+    if (items.length > 0) {
+      if (searchCache.size >= 100) {
+        const oldest = searchCache.keys().next().value;
+        if (oldest !== undefined) searchCache.delete(oldest);
+      }
+      searchCache.set(key, { items, expiresAt: Date.now() + SEARCH_TTL_MS });
+    }
+    return items;
+  } catch {
+    return [];
+  }
+}
+
 export async function getDownloadableGamesCatalog(query?: string): Promise<DownloadableGameItem[]> {
   const now = Date.now();
   let items: DownloadableGameItem[];
@@ -232,14 +297,27 @@ export async function getDownloadableGamesCatalog(query?: string): Promise<Downl
     items = await catalogInflight;
   }
 
-  const q = String(query || '').trim().toLowerCase();
+  const q = String(query || '').trim();
   if (!q) return items;
-  return items.filter(
+
+  const qLower = q.toLowerCase();
+  const [remoteHits] = await Promise.all([fetchKryoSearch(q)]);
+  const localHits = items.filter(
     (item) =>
-      item.title.toLowerCase().includes(q) ||
-      item.description.toLowerCase().includes(q) ||
-      item.genres.some((g) => g.toLowerCase().includes(q))
+      item.title.toLowerCase().includes(qLower) ||
+      item.description.toLowerCase().includes(qLower) ||
+      item.genres.some((g) => g.toLowerCase().includes(qLower))
   );
+
+  // Merge remote search hits (with full covers & alias matching like "gta") first, then local matches
+  const merged: DownloadableGameItem[] = [];
+  const seen = new Set<string>();
+  for (const hit of [...remoteHits, ...localHits]) {
+    if (seen.has(hit.slug)) continue;
+    seen.add(hit.slug);
+    merged.push(hit);
+  }
+  return merged;
 }
 
 export async function getDownloadableGameDetail(rawSlug: string): Promise<DownloadableGameDetail | null> {

@@ -381,13 +381,13 @@ export const GamesHubView: React.FC = () => {
   };
 
   const tileRows = useMemo(() => {
-    const covers = downloadableGames.slice(0, 36).map((g) => ({
+    const covers = downloadableGames.slice(0, 21).map((g) => ({
       slug: g.slug,
       title: g.title,
       cover: g.cover,
     }));
     if (covers.length === 0) return [];
-    const rowSize = Math.max(6, Math.ceil(covers.length / 3));
+    const rowSize = Math.max(5, Math.ceil(covers.length / 3));
     return [
       covers.slice(0, rowSize),
       covers.slice(rowSize, rowSize * 2),
@@ -503,12 +503,16 @@ export const GamesHubView: React.FC = () => {
         >
           <style>{`
             @keyframes vexoTileDriftLeft {
-              0% { transform: translateX(0); }
-              100% { transform: translateX(-50%); }
+              0% { transform: translate3d(0, 0, 0); }
+              100% { transform: translate3d(-50%, 0, 0); }
             }
             @keyframes vexoTileDriftRight {
-              0% { transform: translateX(-50%); }
-              100% { transform: translateX(0); }
+              0% { transform: translate3d(-50%, 0, 0); }
+              100% { transform: translate3d(0, 0, 0); }
+            }
+            .vexo-tile-track {
+              will-change: transform;
+              backface-visibility: hidden;
             }
             @media (prefers-reduced-motion: reduce) {
               .vexo-tile-track { animation: none !important; }
@@ -519,6 +523,7 @@ export const GamesHubView: React.FC = () => {
           <div
             aria-hidden="true"
             className="absolute inset-[-35%] flex flex-col justify-center gap-3 -rotate-[10deg] opacity-55 pointer-events-none select-none"
+            style={{ contain: 'layout paint' }}
           >
             {tileRows.map((row, rowIdx) => (
               <div
@@ -526,6 +531,7 @@ export const GamesHubView: React.FC = () => {
                 className="vexo-tile-track flex gap-3 w-max"
                 style={{
                   animation: `${rowIdx % 2 === 0 ? 'vexoTileDriftLeft' : 'vexoTileDriftRight'} ${70 + rowIdx * 18}s linear infinite`,
+                  animationPlayState: downloadsOpen ? 'paused' : 'running',
                 }}
               >
                 {[...row, ...row].map((tile, i) => (
@@ -537,6 +543,7 @@ export const GamesHubView: React.FC = () => {
                       src={tile.cover}
                       alt=""
                       loading="lazy"
+                      decoding="async"
                       className="w-full h-full object-cover"
                     />
                   </div>

@@ -44,6 +44,8 @@ export const GameDownloadsModal: React.FC<GameDownloadsModalProps> = ({
   initialGame = null,
 }) => {
   const [query, setQuery] = useState(initialQuery);
+  const [remoteItems, setRemoteItems] = useState<DownloadableGameItem[] | null>(null);
+  const [searchLoading, setSearchLoading] = useState(false);
   const [selectedGame, setSelectedGame] = useState<DownloadableGameItem | null>(initialGame);
   const [detail, setDetail] = useState<DownloadableGameDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
@@ -59,7 +61,32 @@ export const GameDownloadsModal: React.FC<GameDownloadsModalProps> = ({
 
   useEffect(() => {
     setVisibleCount(60);
-  }, [query]);
+    const trimmed = query.trim();
+    if (!open || !trimmed) {
+      setRemoteItems(null);
+      setSearchLoading(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    setSearchLoading(true);
+    const timer = window.setTimeout(() => {
+      fetch(`/api/games/downloads?q=${encodeURIComponent(trimmed)}`, { signal: controller.signal })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          if (Array.isArray(data?.items)) {
+            setRemoteItems(data.items);
+          }
+        })
+        .catch(() => {})
+        .finally(() => setSearchLoading(false));
+    }, 180);
+
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [open, query]);
 
   useEffect(() => {
     if (!open || !selectedGame) {
@@ -101,19 +128,20 @@ export const GameDownloadsModal: React.FC<GameDownloadsModalProps> = ({
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return items;
+    if (remoteItems !== null) return remoteItems;
     return items.filter(
       (g) =>
         g.title.toLowerCase().includes(q) ||
         g.description.toLowerCase().includes(q) ||
         g.genres.some((genre) => genre.toLowerCase().includes(q))
     );
-  }, [items, query]);
+  }, [items, query, remoteItems]);
 
   if (!open) return null;
 
   return (
     <div
-      className="fixed inset-0 z-[120] bg-black/80 backdrop-blur-xl flex flex-col overflow-hidden"
+      className="fixed inset-0 z-[120] bg-[#09090d]/95 flex flex-col overflow-hidden"
       role="dialog"
       aria-modal="true"
       aria-label="PC Game Downloads"
@@ -256,15 +284,20 @@ export const GameDownloadsModal: React.FC<GameDownloadsModalProps> = ({
         ) : (
           <div className="max-w-7xl mx-auto space-y-6">
             {/* Search */}
-            <div className="relative max-w-xl">
-              <Search className="w-4 h-4 text-white/50 absolute left-4 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search downloadable PC games..."
-                className="w-full rounded-full bg-white/10 border border-white/15 pl-11 pr-4 py-3 text-sm text-white placeholder:text-white/45 focus:outline-none focus:border-white/40"
-              />
+            <div className="relative max-w-xl flex items-center gap-3">
+              <div className="relative flex-1">
+                <Search className="w-4 h-4 text-white/50 absolute left-4 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder="Search downloadable PC games (e.g. gta, hollow knight, souls)..."
+                  className="w-full rounded-full bg-white/10 border border-white/15 pl-11 pr-10 py-3 text-sm text-white placeholder:text-white/45 focus:outline-none focus:border-white/40"
+                />
+                {searchLoading && (
+                  <Loader2 className="w-4 h-4 text-white/60 animate-spin absolute right-4 top-1/2 -translate-y-1/2" />
+                )}
+              </div>
             </div>
 
             {/* Grid */}
