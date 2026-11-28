@@ -90,6 +90,7 @@ export const CinemaPlayerModal: React.FC = () => {
   const [latchedResumeSec, setLatchedResumeSec] = useState<number>(0);
 
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
+  const stageRef = useRef<HTMLDivElement | null>(null);
   const lastKnownPositionRef = useRef<number>(0);
   const hasStartedPlayingRef = useRef<boolean>(false);
   const iframeLoadedRef = useRef<boolean>(false);
@@ -98,11 +99,20 @@ export const CinemaPlayerModal: React.FC = () => {
   const toastTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const createdVideoBlobUrlRef = useRef<string | null>(null);
 
-  // Close modal on Escape key
+  const toggleStageFullscreen = useCallback(() => {
+    if (document.fullscreenElement) {
+      void document.exitFullscreen().catch(() => {});
+      return;
+    }
+    const target = stageRef.current || videoRef.current;
+    void target?.requestFullscreen?.().catch(() => {});
+  }, []);
+
+  // Close modal on Escape key (unless exiting fullscreen)
   useEffect(() => {
     if (!activeCinema) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') closeCinema();
+      if (e.key === 'Escape' && !document.fullscreenElement) closeCinema();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
@@ -818,12 +828,15 @@ export const CinemaPlayerModal: React.FC = () => {
                 </div>
               )}
 
-              <div className="relative w-full aspect-video max-h-[78dvh] bg-black flex items-center justify-center">
+              <div
+                ref={stageRef}
+                className="relative w-full aspect-video max-h-[78dvh] fullscreen:max-h-none fullscreen:h-full fullscreen:w-full bg-black flex items-center justify-center"
+              >
                 {showTrailer && activeCinema.trailerYoutubeId ? (
                   <iframe
                     title={`${activeCinema.title} Trailer`}
                     src={`https://www.youtube.com/embed/${encodeURIComponent(activeCinema.trailerYoutubeId)}?autoplay=1`}
-                    allow="autoplay; encrypted-media; fullscreen"
+                    allow="autoplay *; encrypted-media *; fullscreen *; picture-in-picture *"
                     allowFullScreen
                     className="w-full h-full border-0"
                   />
@@ -870,7 +883,7 @@ export const CinemaPlayerModal: React.FC = () => {
                         : 'allow-scripts allow-forms allow-presentation'
                     }
                     referrerPolicy="no-referrer"
-                    allow="autoplay; encrypted-media; fullscreen; picture-in-picture"
+                    allow="autoplay *; encrypted-media *; fullscreen *; picture-in-picture *"
                     allowFullScreen
                     className="w-full h-full border-0 bg-black"
                   />
@@ -889,7 +902,7 @@ export const CinemaPlayerModal: React.FC = () => {
                     }}
                     sandbox="allow-scripts allow-same-origin allow-forms allow-presentation"
                     referrerPolicy="no-referrer"
-                    allow="autoplay; encrypted-media; fullscreen"
+                    allow="autoplay *; encrypted-media *; fullscreen *; picture-in-picture *"
                     allowFullScreen
                     className="w-full h-full border-0 bg-black"
                   />
@@ -1169,6 +1182,16 @@ export const CinemaPlayerModal: React.FC = () => {
                   className="hidden"
                 />
               </label>
+              {!resolvedUrl && (animeCleanIframeUrl || (allowStreamEmbedFallback && streamEmbedUrl) || (showTrailer && activeCinema.trailerYoutubeId)) && (
+                <button
+                  type="button"
+                  onClick={toggleStageFullscreen}
+                  className="liquid-pill px-3.5 py-1.5 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Maximize className="w-3.5 h-3.5" />
+                  Fullscreen
+                </button>
+              )}
               {canDownloadTorrents && !(streamEmbedUrl && !showTrailer && !resolvedUrl) && (
                 <button
                   type="button"
