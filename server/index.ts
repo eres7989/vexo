@@ -372,6 +372,10 @@ async function warmCatalogsSequentially() {
   void getWatchHubFeed().catch(() => {});
   await new Promise(r => setTimeout(r, 1500));
   void getCombinedGamesCatalog().catch(() => {});
+  await new Promise(r => setTimeout(r, 1500));
+  void getMangaCatalog('', '', '', '').catch(() => {});
+  await new Promise(r => setTimeout(r, 1500));
+  void getDownloadableGamesCatalog().catch(() => {});
 }
 void warmCatalogsSequentially();
 
