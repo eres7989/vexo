@@ -40,6 +40,50 @@ interface ZanixEpisode {
   malId?: string | null;
 }
 
+type MovieEmbedBuilder = (
+  tmdbId: number,
+  isEpisodic: boolean,
+  season: number,
+  episode: number,
+  resumeSec: number
+) => string;
+
+const MOVIE_EMBED_PROVIDERS: readonly MovieEmbedBuilder[] = [
+  // 1. Vidsrc PM -> vidprime.top (sandbox-compatible HD + resume support)
+  (id, isEp, s, e, resume) => {
+    const q = resume > 10 ? `?t=${resume}` : '';
+    return isEp ? `https://vidsrc.pm/embed/tv/${id}/${s}/${e}${q}` : `https://vidsrc.pm/embed/movie/${id}${q}`;
+  },
+  // 2. VidZee
+  (id, isEp, s, e) =>
+    isEp ? `https://player.vidzee.wtf/embed/tv/${id}/${s}/${e}` : `https://player.vidzee.wtf/embed/movie/${id}`,
+  // 3. PrimeSrc
+  (id, isEp, s, e) =>
+    isEp ? `https://primesrc.me/embed/tv?tmdb=${id}&season=${s}&episode=${e}` : `https://primesrc.me/embed/movie?tmdb=${id}`,
+  // 4. VidFast
+  (id, isEp, s, e) =>
+    isEp
+      ? `https://vidfast.pro/tv/${id}/${s}/${e}?autoPlay=true&title=true&poster=true&nextButton=true&autoNext=true`
+      : `https://vidfast.pro/movie/${id}?autoPlay=true`,
+  // 5. VidNest
+  (id, isEp, s, e) =>
+    isEp ? `https://vidnest.fun/tv/${id}/${s}/${e}` : `https://vidnest.fun/movie/${id}`,
+  // 6. Screenscape
+  (id, isEp, s, e) =>
+    isEp
+      ? `https://web.screenscape.fun/embed?tmdb=${id}&type=tv&s=${s}&e=${e}`
+      : `https://web.screenscape.fun/embed?tmdb=${id}&type=movie`,
+  // 7. Mapple
+  (id, isEp, s, e) =>
+    isEp ? `https://mapple.uk/watch/tv/${id}-${s}-${e}` : `https://mapple.uk/watch/movie/${id}`,
+  // 8. VidCore
+  (id, isEp, s, e) =>
+    isEp ? `https://vidcore.net/tv/${id}/${s}/${e}` : `https://vidcore.net/movie/${id}`,
+  // 9. AutoEmbed
+  (id, isEp, s, e) =>
+    isEp ? `https://autoembed.pro/embed/tv/${id}/${s}/${e}` : `https://autoembed.pro/embed/movie/${id}`,
+];
+
 export const CinemaPlayerModal: React.FC = () => {
   const {
     activeCinema,
@@ -174,7 +218,7 @@ export const CinemaPlayerModal: React.FC = () => {
   const triggerNextMovieServer = useCallback((reason?: string) => {
     setLatchedResumeSec(Math.floor(lastKnownPositionRef.current));
     setMovieServerIndex((prev) => {
-      const next = (prev + 1) % 3;
+      const next = (prev + 1) % MOVIE_EMBED_PROVIDERS.length;
       showToast(
         reason === 'manual'
           ? '⚡ Switched to alternative HD stream'
@@ -708,26 +752,9 @@ export const CinemaPlayerModal: React.FC = () => {
     }
     const epNum = activeEpisodeNumber || 1;
     const sNum = isTvSeries ? effectiveSeason : activeSeasonNumber || activeCinema.season || 1;
-    const resumeParam = latchedResumeSec > 10 ? `&t=${latchedResumeSec}` : '';
-
-    switch (movieServerIndex) {
-      case 0:
-        // Vidsrc PM -> vidprime.top: sandbox-compatible HD + resume support
-        return isEpisodeBased
-          ? `https://vidsrc.pm/embed/tv/${currentTmdbId}/${sNum}/${epNum}${resumeParam ? `?${resumeParam.slice(1)}` : ''}`
-          : `https://vidsrc.pm/embed/movie/${currentTmdbId}${resumeParam ? `?${resumeParam.slice(1)}` : ''}`;
-      case 1:
-        // VidZee: sandbox-compatible HD
-        return isEpisodeBased
-          ? `https://player.vidzee.wtf/embed/tv/${currentTmdbId}/${sNum}/${epNum}`
-          : `https://player.vidzee.wtf/embed/movie/${currentTmdbId}`;
-      case 2:
-      default:
-        // PrimeSrc: sandbox-compatible HD fallback
-        return isEpisodeBased
-          ? `https://primesrc.me/embed/tv?tmdb=${currentTmdbId}&season=${sNum}&episode=${epNum}`
-          : `https://primesrc.me/embed/movie?tmdb=${currentTmdbId}`;
-    }
+    const builder =
+      MOVIE_EMBED_PROVIDERS[movieServerIndex % MOVIE_EMBED_PROVIDERS.length] || MOVIE_EMBED_PROVIDERS[0];
+    return builder(currentTmdbId, isEpisodeBased, sNum, epNum, latchedResumeSec);
   };
 
   const streamEmbedUrl = getCleanStreamUrl();
