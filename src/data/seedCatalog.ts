@@ -251,41 +251,4 @@ export const SEED_MOVIES: CinemaItem[] = [
   },
 ];
 
-export const SEED_GAMES: GameItem[] = [
-  {
-    id: 'builtin-neon-pulse',
-    title: 'Neon Pulse Arcade',
-    genre: 'Arcade / Action',
-    platform: 'HTML5 Canvas',
-    thumbnail: '/covers/game-neon-pulse.svg',
-    description:
-      'High-speed neon dodge and target-intercept arcade built natively on 60fps HTML5 Canvas. Move or drag to sweep energy pulses.',
-    playMode: 'builtin',
-    builtinSlug: 'neon-pulse',
-    developer: 'VEXO Arcade',
-  },
-  {
-    id: 'builtin-orbit-breaker',
-    title: 'Orbit Breaker',
-    genre: 'Arcade / Action',
-    platform: 'HTML5 Canvas',
-    thumbnail: '/covers/game-orbit-breaker.svg',
-    description:
-      'Shatter luminous orbital blocks with precision plasma paddle control. Instant play with zero external blockers.',
-    playMode: 'builtin',
-    builtinSlug: 'orbit-breaker',
-    developer: 'VEXO Arcade',
-  },
-  {
-    id: 'builtin-cyber-snake',
-    title: 'Prism Snake',
-    genre: 'Puzzle / Classic',
-    platform: 'HTML5 Canvas',
-    thumbnail: '/covers/game-prism-snake.svg',
-    description:
-      'Retro glowing grid snake with arrow/WASD controls and smooth combo acceleration.',
-    playMode: 'builtin',
-    builtinSlug: 'cyber-snake',
-    developer: 'VEXO Arcade',
-  },
-];
+export const SEED_GAMES: GameItem[] = [];
