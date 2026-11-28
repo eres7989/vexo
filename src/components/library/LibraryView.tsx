@@ -337,7 +337,31 @@ export const LibraryView: React.FC = () => {
     syncCloudNow,
   } = useAppStore();
 
-  const [activeSection, setActiveSection] = useState<LibrarySection>('overview');
+  const [activeSection, setActiveSection] = useState<LibrarySection>(() => {
+    try {
+      const pending = sessionStorage.getItem('vexo_library_section');
+      if (pending === 'downloads') {
+        sessionStorage.removeItem('vexo_library_section');
+        return 'downloads';
+      }
+    } catch {
+      // ignore
+    }
+    return 'overview';
+  });
+
+  useEffect(() => {
+    const onOpenDownloads = () => {
+      try {
+        sessionStorage.removeItem('vexo_library_section');
+      } catch {
+        // ignore
+      }
+      setActiveSection('downloads');
+    };
+    window.addEventListener('vexo:open-downloads', onOpenDownloads);
+    return () => window.removeEventListener('vexo:open-downloads', onOpenDownloads);
+  }, []);
   const [mediaFilter, setMediaFilter] = useState<MediaFilter>('all');
   const [localFilter, setLocalFilter] = useState<LocalFilter>('all');
   const [searchQuery, setSearchQuery] = useState('');

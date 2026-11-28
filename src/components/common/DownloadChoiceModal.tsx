@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Check, Cloud, HardDrive, Loader2, X } from 'lucide-react';
+import { ArrowRight, Check, Cloud, HardDrive, Loader2, X } from 'lucide-react';
 import type { CinemaItem, GameItem, MediaKind, Track } from '../../types/media';
 import { saveMediaOffline, uploadMediaToAnonDrop } from '../../lib/offlineStorage';
 import { useAppStore } from '../../store/useAppStore';
@@ -24,9 +24,22 @@ interface DownloadChoiceModalProps {
 export const DownloadChoiceModal: React.FC<DownloadChoiceModalProps> = ({ target, onClose }) => {
   const [busyMode, setBusyMode] = useState<'local' | 'cloud' | null>(null);
   const [statusMsg, setStatusMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  const [cloudUrl, setCloudUrl] = useState<string | null>(null);
 
   if (!target) return null;
+
+  const goToDownloads = () => {
+    try {
+      sessionStorage.setItem('vexo_library_section', 'downloads');
+    } catch {
+      // ignore
+    }
+    window.dispatchEvent(new CustomEvent('vexo:open-downloads'));
+    const st = useAppStore.getState();
+    st.closeManga();
+    st.setPlayerOpen(false);
+    st.setTab('library');
+    onClose();
+  };
 
   const handleLocalOffline = async () => {
     setBusyMode('local');
@@ -46,7 +59,7 @@ export const DownloadChoiceModal: React.FC<DownloadChoiceModalProps> = ({ target
       });
       setStatusMsg({
         ok: true,
-        text: 'Saved to device & in-app offline storage (Library → Downloads). Works with zero internet!',
+        text: 'Saved to Offline Downloads. Works with zero internet!',
       });
     } catch (err) {
       setStatusMsg({
@@ -58,12 +71,11 @@ export const DownloadChoiceModal: React.FC<DownloadChoiceModalProps> = ({ target
     }
   };
 
-  const handleCloudAnonDrop = async () => {
+  const handleCloudUpload = async () => {
     setBusyMode('cloud');
     setStatusMsg(null);
     try {
       const uploaded = await uploadMediaToAnonDrop(target);
-      setCloudUrl(uploaded.url);
       await useAppStore.getState().recordDownload({
         id: `${target.id}-cloud`,
         kind: target.kind,
@@ -77,7 +89,7 @@ export const DownloadChoiceModal: React.FC<DownloadChoiceModalProps> = ({ target
       });
       setStatusMsg({
         ok: true,
-        text: 'Uploaded to Cloud & saved to Library → Downloads.',
+        text: 'Saved to Cloud Downloads.',
       });
     } catch (err) {
       setStatusMsg({
@@ -143,7 +155,7 @@ export const DownloadChoiceModal: React.FC<DownloadChoiceModalProps> = ({ target
           <button
             type="button"
             disabled={Boolean(busyMode)}
-            onClick={() => void handleCloudAnonDrop()}
+            onClick={() => void handleCloudUpload()}
             className="w-full text-left rounded-2xl border border-white/15 bg-white/[0.06] hover:bg-white/[0.12] p-4 flex items-center gap-3.5 transition cursor-pointer disabled:opacity-50"
           >
             <div className="w-10 h-10 rounded-full bg-sky-400/20 text-sky-300 flex items-center justify-center shrink-0">
@@ -171,17 +183,17 @@ export const DownloadChoiceModal: React.FC<DownloadChoiceModalProps> = ({ target
             }`}
           >
             {statusMsg.ok && <Check className="w-4 h-4 shrink-0 mt-0.5" />}
-            <div className="space-y-1 min-w-0">
+            <div className="space-y-2 min-w-0 flex-1">
               <p>{statusMsg.text}</p>
-              {cloudUrl && (
-                <a
-                  href={cloudUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="underline font-semibold text-white break-all block"
+              {statusMsg.ok && (
+                <button
+                  type="button"
+                  onClick={goToDownloads}
+                  className="inline-flex items-center gap-1.5 rounded-full bg-white text-black font-bold px-3.5 py-1.5 text-[11px] hover:bg-white/90 transition cursor-pointer"
                 >
-                  {cloudUrl}
-                </a>
+                  <span>Open Downloads</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
               )}
             </div>
           </div>
