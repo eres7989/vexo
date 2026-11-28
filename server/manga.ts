@@ -358,11 +358,11 @@ function parseMangaPillCardsFromHome(html: string): MangaItem[] {
     items.push({
       id: parsed.id,
       title: titleText,
-      subtitle: latestChapter ? `Latest ${latestChapter}` : 'MangaPill',
+      subtitle: latestChapter ? `Latest ${latestChapter}` : 'Manga Series',
       cover,
       banner: cover,
       genres: [],
-      description: `Read ${titleText} chapters on MangaPill.`,
+      description: `Read ${titleText} chapters online in HD.`,
       latestChapter,
       source: 'mangapill',
     });
@@ -401,7 +401,7 @@ function parseMangaPillSearchResults(html: string): MangaItem[] {
       .map((_idx, node) => cleanText($(node).text()))
       .get()
       .filter(Boolean);
-    const subtitle = metaTokens.length > 0 ? metaTokens.slice(0, 3).join(' • ') : 'MangaPill';
+    const subtitle = metaTokens.length > 0 ? metaTokens.slice(0, 3).join(' • ') : 'Manga Series';
 
     seen.add(parsed.id);
     items.push({
@@ -411,7 +411,7 @@ function parseMangaPillSearchResults(html: string): MangaItem[] {
       cover,
       banner: cover,
       genres: [],
-      description: `Read ${titleText} chapters on MangaPill.`,
+      description: `Read ${titleText} chapters online in HD.`,
       source: 'mangapill',
     });
   });
@@ -541,7 +541,7 @@ function parseMangaPillDetail(html: string, numId: string, slug: string): MangaD
   const manga: MangaItem = {
     id: `mp-${numId}--${slug}`,
     title,
-    subtitle: subtitleParts.join(' • ') || 'MangaPill',
+    subtitle: subtitleParts.join(' • ') || 'Manga Series',
     cover,
     banner: cover,
     genres: Array.from(genreSet),
@@ -652,7 +652,7 @@ function mapMangaDexItem(
 
   const cover = buildMangaDexCover(entity);
   const rawDesc = pickLocalizedText(entity.attributes?.description);
-  const description = cleanText(rawDesc) || `Read ${title} on MangaDex.`;
+  const description = cleanText(rawDesc) || `Read ${title} chapters online in HD.`;
   const genres = (entity.attributes?.tags || [])
     .map((t) => cleanText(t.attributes?.name?.en || ''))
     .filter(Boolean)
@@ -668,7 +668,7 @@ function mapMangaDexItem(
 
   const subtitleParts = [
     entity.attributes?.year ? String(entity.attributes.year) : '',
-    chapters && chapters.length > 0 ? `${chapters.length} Chapters` : 'MangaDex',
+    chapters && chapters.length > 0 ? `${chapters.length} Chapters` : 'Manga Series',
   ].filter(Boolean);
 
   return {

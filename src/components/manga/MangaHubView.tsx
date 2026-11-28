@@ -6,31 +6,11 @@ import {
   Loader2,
   RefreshCw,
   Search,
-  Sparkles,
   X,
 } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
 import type { MangaItem } from '../../types/media';
 import { MediaImage } from '../glass/MediaImage';
-
-type MangaSourceFilter = 'all' | MangaItem['source'];
-
-const SOURCE_LABELS: Record<MangaItem['source'], string> = {
-  weebcentral: 'Weeb Central',
-  mangapill: 'MangaPill',
-  mangakatana: 'MangaKatana',
-  webtoonclub: 'WebtoonClub',
-  mangadex: 'MangaDex',
-};
-
-const SOURCE_FILTERS: ReadonlyArray<{ value: MangaSourceFilter; label: string }> = [
-  { value: 'all', label: 'All Sources' },
-  { value: 'weebcentral', label: 'Weeb Central' },
-  { value: 'mangapill', label: 'MangaPill' },
-  { value: 'mangakatana', label: 'MangaKatana' },
-  { value: 'webtoonclub', label: 'WebtoonClub' },
-  { value: 'mangadex', label: 'MangaDex' },
-];
 
 const DEFAULT_GENRES = [
   'All',
@@ -59,28 +39,6 @@ function formatChapterBadge(latestChapter?: string): string | null {
   return `Ch. ${raw}`;
 }
 
-function formatSourceLabel(source: MangaItem['source']): string {
-  return SOURCE_LABELS[source] ?? source;
-}
-
-function formatCatalogHeading(
-  submittedQuery: string,
-  selectedGenre: string,
-  selectedSource: MangaSourceFilter
-): string {
-  const sourceLabel = selectedSource !== 'all' ? formatSourceLabel(selectedSource) : null;
-  const genreLabel = selectedGenre !== 'All' ? selectedGenre : null;
-  const filterPrefix = [sourceLabel, genreLabel].filter(Boolean).join(' • ');
-
-  if (submittedQuery) {
-    return filterPrefix
-      ? `${filterPrefix} Results for "${submittedQuery}"`
-      : `Search Results for "${submittedQuery}"`;
-  }
-
-  return filterPrefix ? `${filterPrefix} Manga` : 'All Manga';
-}
-
 function dedupeManga(items: MangaItem[]): MangaItem[] {
   const seen = new Set<string>();
   const result: MangaItem[] = [];
@@ -92,83 +50,238 @@ function dedupeManga(items: MangaItem[]): MangaItem[] {
   return result;
 }
 
-interface MangaCardProps {
+interface MangaPosterCardProps {
   item: MangaItem;
   onOpen: (item: MangaItem) => void;
+  variant?: 'portrait' | 'featured';
   className?: string;
 }
 
-const MangaCard: React.FC<MangaCardProps> = ({ item, onOpen, className = '' }) => {
+const MangaPosterCard: React.FC<MangaPosterCardProps> = ({
+  item,
+  onOpen,
+  variant = 'portrait',
+  className = '',
+}) => {
   const chapterBadge = formatChapterBadge(item.latestChapter);
 
-  return (
-    <button
-      type="button"
-      onClick={() => onOpen(item)}
-      className={`group text-left cursor-pointer space-y-2.5 focus-visible:outline-none ${className}`}
-    >
-      <div className="relative aspect-[2/3] w-full rounded-2xl overflow-hidden liquid-glass transition-transform duration-300 group-hover:scale-[1.02]">
+  if (variant === 'featured') {
+    return (
+      <button
+        type="button"
+        onClick={() => onOpen(item)}
+        className={`relative w-[290px] sm:w-[350px] lg:w-[390px] h-[235px] sm:h-[268px] lg:h-[285px] shrink-0 rounded-[18px] overflow-hidden bg-white/5 border border-white/15 group text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60 ${className}`}
+      >
         <MediaImage
-          src={item.cover}
+          src={item.banner || item.cover}
           alt={item.title}
-          className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+          className="w-full h-full object-cover group-hover:scale-105 transition duration-500"
         />
+        <div className="absolute inset-0 bg-gradient-to-t from-black/92 via-black/40 to-black/15" />
 
-        {/* Subtle legibility scrims */}
-        <div
-          aria-hidden="true"
-          className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/15 to-black/25 pointer-events-none"
-        />
-
-        {/* Top source / status pills */}
-        <div className="absolute top-2.5 left-2.5 right-2.5 flex items-center justify-between gap-1.5 pointer-events-none">
-          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-black/55 backdrop-blur-md border border-white/15 text-white/85">
-            {formatSourceLabel(item.source)}
+        <div className="absolute top-3 left-3 flex items-center gap-1.5">
+          <span className="bg-amber-400/95 text-black px-2.5 py-0.5 rounded-full text-[10px] font-extrabold tracking-wider uppercase shadow-sm">
+            FEATURED
           </span>
           {item.status && (
-            <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-white/15 backdrop-blur-md border border-white/15 text-white/90 truncate max-w-[90px]">
+            <span className="bg-emerald-500/90 text-black px-1.5 py-0.5 rounded-md text-[9px] font-extrabold shadow-sm">
               {item.status}
             </span>
           )}
         </div>
 
-        {/* Bottom latest chapter pill + hover Read badge */}
-        <div className="absolute inset-x-2.5 bottom-2.5 flex items-end justify-between gap-2 pointer-events-none">
-          {chapterBadge ? (
-            <span className="liquid-pill px-2.5 py-1 text-[11px] font-bold text-white shadow-md truncate">
-              {chapterBadge}
-            </span>
-          ) : (
-            <span />
-          )}
+        <div className="absolute inset-x-0 bottom-0 p-4 flex items-end justify-between gap-3">
+          <div className="min-w-0 space-y-1">
+            <p className="text-base sm:text-lg font-bold text-white truncate drop-shadow">
+              {item.title}
+            </p>
+            <div className="flex items-center gap-2 text-xs text-white/75 truncate">
+              {chapterBadge && <span className="text-amber-300 font-bold">{chapterBadge}</span>}
+              {chapterBadge && item.genres?.[0] && <span>•</span>}
+              {item.genres?.[0] && <span className="truncate text-white/65">{item.genres[0]}</span>}
+            </div>
+          </div>
 
-          <span className="opacity-0 group-hover:opacity-100 transition-opacity duration-200 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white text-black text-[10px] font-extrabold uppercase tracking-wide shadow-lg shrink-0">
-            <BookOpen className="w-3 h-3" />
-            Read
+          <span className="w-9 h-9 rounded-full bg-white text-black flex items-center justify-center shadow-lg shrink-0 group-hover:scale-105 transition">
+            <BookOpen className="w-4 h-4" />
           </span>
         </div>
-      </div>
+      </button>
+    );
+  }
 
-      <div className="px-0.5 space-y-0.5">
-        <h3 className="text-sm font-semibold text-white/95 group-hover:text-white line-clamp-2 leading-snug">
+  return (
+    <button
+      type="button"
+      onClick={() => onOpen(item)}
+      className={`relative aspect-[2/3] rounded-[16px] overflow-hidden bg-white/5 border border-white/12 group text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60 ${className}`}
+    >
+      <MediaImage
+        src={item.cover}
+        alt={item.title}
+        className="w-full h-full object-cover group-hover:scale-105 transition duration-500"
+      />
+      <div className="absolute inset-0 bg-gradient-to-t from-black/88 via-black/15 to-transparent opacity-95" />
+
+      {chapterBadge && (
+        <span className="absolute top-2 left-2 liquid-pill px-2 py-0.5 text-[10px] font-bold text-white">
+          {chapterBadge}
+        </span>
+      )}
+
+      {item.status && (
+        <span className="absolute top-2 right-2 bg-white/15 backdrop-blur-md text-white/95 px-1.5 py-0.5 text-[9px] font-bold rounded-md">
+          {item.status}
+        </span>
+      )}
+
+      <div className="absolute inset-x-0 bottom-0 p-2.5">
+        <p className="text-xs sm:text-[13px] font-semibold text-white truncate drop-shadow">
           {item.title}
-        </h3>
-        <p className="text-xs text-white/55 line-clamp-1">
-          {item.genres?.length ? item.genres.slice(0, 2).join(' · ') : item.subtitle || 'Manga'}
+        </p>
+        <p className="text-[10px] text-white/60 truncate">
+          {item.genres?.length
+            ? item.genres.slice(0, 2).join(' • ')
+            : chapterBadge || 'Manga Series'}
         </p>
       </div>
     </button>
   );
 };
 
-const MangaGridSkeleton: React.FC<{ count?: number }> = ({ count = 12 }) => (
-  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4">
-    {Array.from({ length: count }).map((_, idx) => (
-      <div key={idx} className="space-y-2.5 animate-pulse">
-        <div className="aspect-[2/3] w-full rounded-2xl liquid-glass bg-white/5" />
-        <div className="h-3.5 w-4/5 rounded-full bg-white/10" />
-        <div className="h-2.5 w-1/2 rounded-full bg-white/5" />
+interface MangaRailProps {
+  title: string;
+  items: MangaItem[];
+  variant?: 'mixed' | 'top10' | 'portrait';
+  onSelect: (item: MangaItem) => void;
+}
+
+const MangaRail: React.FC<MangaRailProps> = ({
+  title,
+  items,
+  variant = 'portrait',
+  onSelect,
+}) => {
+  const railRef = useRef<HTMLDivElement | null>(null);
+  const visibleItems = variant === 'top10' ? items.slice(0, 10) : items;
+
+  if (visibleItems.length === 0) return null;
+
+  const scrollRail = (direction: -1 | 1) => {
+    const el = railRef.current;
+    if (!el) return;
+    const offset = Math.max(320, Math.round(el.clientWidth * 0.72));
+    el.scrollBy({ left: direction * offset, behavior: 'smooth' });
+  };
+
+  return (
+    <section className="space-y-3" aria-label={title}>
+      <div className="flex items-center justify-between gap-4">
+        <h2 className="text-lg md:text-xl font-bold tracking-tight text-white">{title}</h2>
+
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => scrollRail(-1)}
+            aria-label={`Scroll ${title} left`}
+            className="liquid-pill w-8 h-8 inline-flex items-center justify-center text-white/80 hover:text-white cursor-pointer"
+          >
+            <ChevronLeft className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => scrollRail(1)}
+            aria-label={`Scroll ${title} right`}
+            className="liquid-pill w-8 h-8 inline-flex items-center justify-center text-white/80 hover:text-white cursor-pointer"
+          >
+            <ChevronRight className="w-4 h-4" />
+          </button>
+        </div>
       </div>
+
+      <div
+        ref={railRef}
+        className="flex gap-3.5 md:gap-4 overflow-x-auto no-scrollbar scroll-smooth pb-2"
+      >
+        {visibleItems.map((item, idx) => {
+          const chapterBadge = formatChapterBadge(item.latestChapter);
+
+          if (variant === 'mixed' && idx === 0) {
+            return (
+              <MangaPosterCard
+                key={`${title}-${item.id}`}
+                item={item}
+                onOpen={onSelect}
+                variant="featured"
+              />
+            );
+          }
+
+          if (variant === 'top10') {
+            return (
+              <button
+                key={`${title}-${item.id}`}
+                type="button"
+                onClick={() => onSelect(item)}
+                className="relative w-[170px] sm:w-[190px] lg:w-[205px] shrink-0 group cursor-pointer text-left pl-6 sm:pl-7 pb-1 focus-visible:outline-none"
+              >
+                <div className="relative aspect-[2/3] w-full rounded-[16px] overflow-hidden bg-white/5 border border-white/12">
+                  <MediaImage
+                    src={item.cover}
+                    alt={item.title}
+                    className="w-full h-full object-cover group-hover:scale-105 transition duration-500"
+                  />
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/20 to-transparent" />
+
+                  <div className="absolute inset-x-0 bottom-0 p-2.5 pl-5">
+                    <p className="text-xs sm:text-[13px] font-bold text-white truncate drop-shadow">
+                      {item.title}
+                    </p>
+                    <p className="text-[10px] text-white/65 truncate mt-0.5">
+                      {[chapterBadge, item.genres?.[0]].filter(Boolean).join(' · ') || 'Top Manga'}
+                    </p>
+                  </div>
+                </div>
+
+                <span
+                  aria-hidden="true"
+                  className="top10-stroke-num absolute left-0 bottom-0 z-20 text-[68px] md:text-[82px] font-black leading-none select-none pointer-events-none"
+                >
+                  {idx + 1}
+                </span>
+              </button>
+            );
+          }
+
+          if (variant === 'mixed') {
+            return (
+              <MangaPosterCard
+                key={`${title}-${item.id}`}
+                item={item}
+                onOpen={onSelect}
+                className="w-[155px] sm:w-[178px] lg:w-[192px] h-[235px] sm:h-[268px] lg:h-[285px] aspect-auto shrink-0"
+              />
+            );
+          }
+
+          return (
+            <MangaPosterCard
+              key={`${title}-${item.id}`}
+              item={item}
+              onOpen={onSelect}
+              className="w-[140px] sm:w-[158px] lg:w-[172px] shrink-0"
+            />
+          );
+        })}
+      </div>
+    </section>
+  );
+};
+
+const MangaGridSkeleton: React.FC<{ count?: number }> = ({ count = 16 }) => (
+  <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-7 xl:grid-cols-8 gap-3">
+    {Array.from({ length: count }).map((_, idx) => (
+      <div key={idx} className="aspect-[2/3] w-full rounded-[16px] bg-white/5 animate-pulse" />
     ))}
   </div>
 );
@@ -183,14 +296,13 @@ export const MangaHubView: React.FC = () => {
   const [catalogError, setCatalogError] = useState<string | null>(null);
   const [catalogRetryTick, setCatalogRetryTick] = useState(0);
 
-  // Search, genre & source filter state
+  // Search & genre filter state
   const [searchInput, setSearchInput] = useState('');
   const [submittedQuery, setSubmittedQuery] = useState('');
   const [searchResults, setSearchResults] = useState<MangaItem[] | null>(null);
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
   const [selectedGenre, setSelectedGenre] = useState<string>('All');
-  const [selectedSource, setSelectedSource] = useState<MangaSourceFilter>('all');
 
   // Hero billboard state
   const [heroIndex, setHeroIndex] = useState(0);
@@ -202,8 +314,6 @@ export const MangaHubView: React.FC = () => {
       ? window.matchMedia('(prefers-reduced-motion: reduce)').matches
       : false
   );
-
-  const railRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -266,11 +376,10 @@ export const MangaHubView: React.FC = () => {
     return () => window.clearTimeout(timer);
   }, [searchInput]);
 
-  // Execute search / genre / source query against /api/manga/catalog?q=...&genre=...&source=...
+  // Execute search / genre query against /api/manga/catalog?q=...&genre=...
   useEffect(() => {
     const activeGenre = selectedGenre !== 'All' ? selectedGenre : '';
-    const activeSource = selectedSource !== 'all' ? selectedSource : '';
-    if (!submittedQuery && !activeGenre && !activeSource) {
+    if (!submittedQuery && !activeGenre) {
       setSearchResults(null);
       setSearchError(null);
       setSearching(false);
@@ -285,7 +394,6 @@ export const MangaHubView: React.FC = () => {
     const params = new URLSearchParams();
     if (submittedQuery) params.set('q', submittedQuery);
     if (activeGenre) params.set('genre', activeGenre);
-    if (activeSource) params.set('source', activeSource);
 
     fetch(`/api/manga/catalog?${params.toString()}`, {
       signal: controller.signal,
@@ -311,7 +419,7 @@ export const MangaHubView: React.FC = () => {
       active = false;
       controller.abort();
     };
-  }, [submittedQuery, selectedGenre, selectedSource]);
+  }, [submittedQuery, selectedGenre]);
 
   const handleSearchSubmit = useCallback(
     (e: React.FormEvent) => {
@@ -338,10 +446,8 @@ export const MangaHubView: React.FC = () => {
     [storeManga, fetchedCatalog]
   );
 
-  const isSearchMode =
-    Boolean(submittedQuery) || selectedGenre !== 'All' || selectedSource !== 'all';
+  const isSearchMode = Boolean(submittedQuery) || selectedGenre !== 'All';
 
-  // Merge curated genre list with any extra genres from catalog
   const genreOptions = useMemo(() => {
     const known = new Set<string>(DEFAULT_GENRES);
     const extras: string[] = [];
@@ -357,12 +463,10 @@ export const MangaHubView: React.FC = () => {
     return [...DEFAULT_GENRES, ...extras.slice(0, 6)];
   }, [baseCatalog]);
 
-  const activeSourceList = useMemo(
+  const filteredItems = useMemo(
     () => (isSearchMode ? searchResults ?? [] : baseCatalog),
     [isSearchMode, searchResults, baseCatalog]
   );
-
-  const filteredItems = activeSourceList;
 
   const heroSlides = useMemo(() => {
     const withBanner = baseCatalog.filter((item) => Boolean(item.banner || item.cover));
@@ -389,78 +493,203 @@ export const MangaHubView: React.FC = () => {
     return () => window.clearInterval(timer);
   }, [heroSlides.length, heroHovered, heroFocused, heroPaused, prefersReducedMotion, isSearchMode]);
 
-  const trendingItems = useMemo(() => baseCatalog.slice(0, 12), [baseCatalog]);
-
-  const scrollRail = (direction: -1 | 1) => {
-    const el = railRef.current;
-    if (!el) return;
-    const offset = Math.max(300, Math.round(el.clientWidth * 0.72));
-    el.scrollBy({ left: direction * offset, behavior: 'smooth' });
-  };
+  // Curated rails matching Movies section structure without exposing provider names
+  const popularRail = useMemo(() => baseCatalog.slice(0, 18), [baseCatalog]);
+  const top10Rail = useMemo(() => baseCatalog.slice(0, 10), [baseCatalog]);
+  const actionRail = useMemo(() => {
+    const matched = baseCatalog.filter((m) =>
+      (m.genres || []).some((g) => /action|adventure|shounen|fantasy/i.test(g))
+    );
+    return (matched.length >= 6 ? matched : baseCatalog.slice(10, 28)).slice(0, 18);
+  }, [baseCatalog]);
+  const manhwaRail = useMemo(() => {
+    const matched = baseCatalog.filter(
+      (m) =>
+        m.source === 'webtoonclub' ||
+        /manhwa|webtoon/i.test(m.subtitle || '') ||
+        (m.genres || []).some((g) => /manhwa|webtoon/i.test(g))
+    );
+    return matched.slice(0, 18);
+  }, [baseCatalog]);
 
   const showInitialSkeleton = catalogLoading && baseCatalog.length === 0;
+  const catalogHeading = submittedQuery
+    ? selectedGenre !== 'All'
+      ? `${selectedGenre} Results for "${submittedQuery}"`
+      : `Search Results for "${submittedQuery}"`
+    : selectedGenre === 'All'
+    ? 'All Manga'
+    : `${selectedGenre} Manga`;
 
   return (
     <div className="space-y-6 pb-10">
-      {/* Top Search, Source & Genre Filter Toolbar */}
-      <section aria-label="Manga Search, Source, and Genre Filters" className="space-y-3 pt-1">
-        <div className="flex flex-col sm:flex-row sm:items-center gap-3">
-          <form onSubmit={handleSearchSubmit} className="flex-1">
-            <div className="liquid-glass rounded-full px-4 py-2.5 flex items-center gap-3">
-              <Search className="w-4 h-4 text-white/60 shrink-0" aria-hidden="true" />
-              <input
-                type="text"
-                value={searchInput}
-                onChange={(e) => setSearchInput(e.target.value)}
-                placeholder="Search manga titles..."
-                aria-label="Search manga titles"
-                className="flex-1 bg-transparent text-sm text-white placeholder:text-white/45 min-w-0 focus:outline-none"
-              />
-              {searching && (
-                <Loader2 className="w-4 h-4 text-white/70 animate-spin shrink-0" aria-label="Searching" />
-              )}
-              {searchInput && (
-                <button
-                  type="button"
-                  onClick={handleClearSearch}
-                  aria-label="Clear manga search"
-                  className="w-6 h-6 rounded-full bg-white/15 hover:bg-white/25 inline-flex items-center justify-center text-white/80 hover:text-white cursor-pointer shrink-0 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              )}
-            </div>
-          </form>
+      {/* Full-Bleed Hero Showcase matching Movies section (when not actively filtering/searching) */}
+      {!isSearchMode && showInitialSkeleton && (
+        <div className="relative -mx-4 sm:-mx-6 lg:-mx-10 xl:-mx-12 2xl:-mx-16 -mt-[max(12px,env(safe-area-inset-top))] md:-mt-24 min-h-[460px] md:min-h-[580px] lg:min-h-[640px] bg-white/5 animate-pulse flex items-end">
+          <div className="w-full px-4 sm:px-6 lg:px-10 xl:px-12 2xl:px-16 pb-12 space-y-3 max-w-xl">
+            <div className="h-12 w-3/4 rounded-2xl bg-white/10" />
+            <div className="h-4 w-full rounded-full bg-white/10" />
+            <div className="h-10 w-36 rounded-full bg-white/15 mt-2" />
+          </div>
         </div>
+      )}
 
-        {/* Source Filter Pills */}
-        <div
-          className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5"
-          role="tablist"
-          aria-label="Filter manga by source"
+      {!isSearchMode && activeHero && (
+        <section
+          aria-label="Featured Manga Showcase"
+          onMouseEnter={() => setHeroHovered(true)}
+          onMouseLeave={() => setHeroHovered(false)}
+          onFocusCapture={() => setHeroFocused(true)}
+          onBlurCapture={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+              setHeroFocused(false);
+            }
+          }}
+          className="relative -mx-4 sm:-mx-6 lg:-mx-10 xl:-mx-12 2xl:-mx-16 -mt-[max(12px,env(safe-area-inset-top))] md:-mt-24 min-h-[460px] md:min-h-[580px] lg:min-h-[640px] xl:min-h-[680px] overflow-hidden flex items-end select-none"
         >
-          {SOURCE_FILTERS.map((sourceOption) => {
-            const isSelected = selectedSource === sourceOption.value;
+          {/* Full-bleed crossfading backdrop */}
+          {heroSlides.map((slide, idx) => {
+            const isCurrent = idx === safeHeroIndex;
             return (
-              <button
-                key={sourceOption.value}
-                type="button"
-                role="tab"
-                aria-selected={isSelected}
-                onClick={() => setSelectedSource(sourceOption.value)}
-                className={`px-3 py-1 rounded-full text-[11px] whitespace-nowrap cursor-pointer transition shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60 ${
-                  isSelected
-                    ? 'liquid-active-pill text-white font-semibold'
-                    : 'liquid-pill text-white/70 hover:text-white font-medium'
+              <div
+                key={slide.id}
+                aria-hidden={!isCurrent}
+                className={`absolute inset-0 transition-opacity duration-700 ease-out ${
+                  isCurrent ? 'opacity-100 z-0' : 'opacity-0 z-0 pointer-events-none'
                 }`}
               >
-                {sourceOption.label}
-              </button>
+                <MediaImage
+                  src={slide.banner || slide.cover}
+                  alt={slide.title}
+                  className={`w-full h-full object-cover object-[50%_22%] transition-transform duration-[7500ms] ease-out ${
+                    isCurrent && !prefersReducedMotion ? 'scale-[1.03]' : 'scale-100'
+                  }`}
+                />
+              </div>
             );
           })}
-        </div>
 
-        {/* Genre Filter Pills */}
+          {/* Multi-stop Vignettes matching WatchHeroBillboard */}
+          <div
+            aria-hidden="true"
+            className="absolute inset-0 z-[1] pointer-events-none"
+            style={{
+              background:
+                'linear-gradient(to right, rgba(9,9,12,0.92) 0%, rgba(9,9,12,0.52) 45%, rgba(9,9,12,0.18) 100%)',
+            }}
+          />
+          <div
+            aria-hidden="true"
+            className="absolute inset-x-0 bottom-0 h-3/4 z-[1] pointer-events-none bg-gradient-to-t from-[#09090c] via-[#09090c]/55 to-transparent"
+          />
+          <div
+            aria-hidden="true"
+            className="absolute inset-x-0 top-0 h-28 md:h-36 z-[1] pointer-events-none bg-gradient-to-b from-[#09090c]/70 via-[#09090c]/25 to-transparent"
+          />
+
+          {/* Bottom-Left Typography & CTA Stack */}
+          <div className="relative z-10 w-full px-4 sm:px-6 lg:px-10 xl:px-12 2xl:px-16 pb-10 md:pb-14 pt-28 md:pt-36 flex flex-col md:flex-row md:items-end justify-between gap-6">
+            <div className="max-w-2xl space-y-3.5">
+              <h1 className="text-4xl sm:text-5xl lg:text-6xl font-black uppercase tracking-tight leading-[0.95] text-white drop-shadow-2xl line-clamp-2">
+                {activeHero.title}
+              </h1>
+
+              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs sm:text-sm text-white/80 font-medium">
+                <span className="text-white/95 font-semibold tracking-wide">Featured Manga</span>
+                {activeHero.status && (
+                  <>
+                    <span className="text-white/40">•</span>
+                    <span className="text-emerald-400 font-semibold">{activeHero.status}</span>
+                  </>
+                )}
+                {activeHero.genres?.length > 0 && (
+                  <>
+                    <span className="text-white/40">•</span>
+                    <span>{activeHero.genres.slice(0, 3).join(' · ')}</span>
+                  </>
+                )}
+                {formatChapterBadge(activeHero.latestChapter) && (
+                  <>
+                    <span className="text-white/40">•</span>
+                    <span className="text-amber-300 font-bold">
+                      {formatChapterBadge(activeHero.latestChapter)}
+                    </span>
+                  </>
+                )}
+              </div>
+
+              {activeHero.description && (
+                <p className="text-xs sm:text-sm text-white/70 line-clamp-2 max-w-xl leading-relaxed">
+                  {activeHero.description}
+                </p>
+              )}
+
+              <div className="flex items-center gap-3 pt-1">
+                <button
+                  type="button"
+                  onClick={() => openManga(activeHero)}
+                  className="bg-white hover:bg-white/90 text-black font-bold px-6 py-2.5 rounded-full inline-flex items-center gap-2 text-sm shadow-[0_12px_32px_rgba(0,0,0,0.45)] transition active:scale-95 cursor-pointer"
+                >
+                  <BookOpen className="w-4 h-4" />
+                  Read now
+                </button>
+              </div>
+            </div>
+
+            {heroSlides.length > 1 && (
+              <div className="flex items-center gap-1.5 self-start md:self-end pb-1">
+                {heroSlides.map((slide, idx) => {
+                  const isCurrent = idx === safeHeroIndex;
+                  return (
+                    <button
+                      key={slide.id}
+                      type="button"
+                      onClick={() => {
+                        setHeroIndex(idx);
+                        setHeroPaused(true);
+                      }}
+                      aria-label={`Show featured manga ${idx + 1}: ${slide.title}`}
+                      className={`h-1.5 rounded-full transition-all duration-300 cursor-pointer ${
+                        isCurrent ? 'w-7 bg-white' : 'w-2.5 bg-white/35 hover:bg-white/65'
+                      }`}
+                    />
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </section>
+      )}
+
+      {/* Search & Genre Toolbar */}
+      <section aria-label="Manga Search and Genre Filters" className="space-y-3 pt-1">
+        <form onSubmit={handleSearchSubmit} className="max-w-xl">
+          <div className="liquid-glass rounded-full px-4 py-2 flex items-center gap-3">
+            <Search className="w-4 h-4 text-white/60 shrink-0" aria-hidden="true" />
+            <input
+              type="text"
+              value={searchInput}
+              onChange={(e) => setSearchInput(e.target.value)}
+              placeholder="Search manga & manhwa..."
+              aria-label="Search manga titles"
+              className="flex-1 bg-transparent text-sm text-white placeholder:text-white/45 min-w-0 focus:outline-none"
+            />
+            {searching && (
+              <Loader2 className="w-4 h-4 text-white/70 animate-spin shrink-0" aria-label="Searching" />
+            )}
+            {searchInput && (
+              <button
+                type="button"
+                onClick={handleClearSearch}
+                aria-label="Clear manga search"
+                className="w-6 h-6 rounded-full bg-white/15 hover:bg-white/25 inline-flex items-center justify-center text-white/80 hover:text-white cursor-pointer shrink-0 transition"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+        </form>
+
         <div
           className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1"
           role="tablist"
@@ -488,234 +717,43 @@ export const MangaHubView: React.FC = () => {
         </div>
       </section>
 
-      {/* Hero Showcase (visible when browsing catalog) */}
-      {!isSearchMode && showInitialSkeleton && (
-        <div className="rounded-3xl liquid-glass min-h-[340px] sm:min-h-[420px] animate-pulse flex items-end p-6 sm:p-8">
-          <div className="space-y-3 w-full max-w-xl">
-            <div className="h-5 w-32 rounded-full bg-white/15" />
-            <div className="h-10 w-3/4 rounded-2xl bg-white/15" />
-            <div className="h-4 w-full rounded-full bg-white/10" />
-            <div className="h-10 w-44 rounded-full bg-white/20 mt-4" />
-          </div>
+      {/* Default Browse View: Horizontal Rails + Compact Grid (matches Movies) */}
+      {!isSearchMode && !showInitialSkeleton && baseCatalog.length > 0 && (
+        <div className="space-y-8 pt-1">
+          <MangaRail
+            title="Popular Manga"
+            items={popularRail}
+            variant="mixed"
+            onSelect={(selected) => openManga(selected)}
+          />
+          <MangaRail
+            title="Top 10"
+            items={top10Rail}
+            variant="top10"
+            onSelect={(selected) => openManga(selected)}
+          />
+          <MangaRail
+            title="Action & Adventure"
+            items={actionRail}
+            variant="portrait"
+            onSelect={(selected) => openManga(selected)}
+          />
+          {manhwaRail.length > 0 && (
+            <MangaRail
+              title="Manhwa & Webtoons"
+              items={manhwaRail}
+              variant="portrait"
+              onSelect={(selected) => openManga(selected)}
+            />
+          )}
         </div>
       )}
 
-      {!isSearchMode && activeHero && (
-        <section
-          aria-label="Featured Manga Showcase"
-          onMouseEnter={() => setHeroHovered(true)}
-          onMouseLeave={() => setHeroHovered(false)}
-          onFocusCapture={() => setHeroFocused(true)}
-          onBlurCapture={(e) => {
-            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
-              setHeroFocused(false);
-            }
-          }}
-          className="relative rounded-3xl overflow-hidden liquid-glass min-h-[360px] sm:min-h-[430px] lg:min-h-[480px] flex items-end select-none"
-        >
-          {/* Rotating Cover / Banner Backdrop */}
-          {heroSlides.map((slide, idx) => {
-            const isCurrent = idx === safeHeroIndex;
-            return (
-              <div
-                key={slide.id}
-                aria-hidden={!isCurrent}
-                className={`absolute inset-0 transition-opacity duration-700 ease-out ${
-                  isCurrent ? 'opacity-100 z-0' : 'opacity-0 z-0 pointer-events-none'
-                }`}
-              >
-                <MediaImage
-                  src={slide.banner || slide.cover}
-                  alt={slide.title}
-                  className={`w-full h-full object-cover object-center transition-transform duration-[7500ms] ease-out ${
-                    isCurrent && !prefersReducedMotion ? 'scale-[1.04]' : 'scale-100'
-                  }`}
-                />
-              </div>
-            );
-          })}
-
-          {/* Multi-stop Liquid Glass Scrims */}
-          <div
-            aria-hidden="true"
-            className="absolute inset-0 z-[1] pointer-events-none"
-            style={{
-              background:
-                'linear-gradient(to right, rgba(9,9,13,0.94) 0%, rgba(9,9,13,0.68) 46%, rgba(9,9,13,0.22) 100%)',
-            }}
-          />
-          <div
-            aria-hidden="true"
-            className="absolute inset-x-0 bottom-0 h-3/4 z-[1] pointer-events-none bg-gradient-to-t from-[#09090d] via-[#09090d]/55 to-transparent"
-          />
-
-          {/* Foreground Content */}
-          <div className="relative z-10 w-full p-5 sm:p-8 lg:p-10 flex flex-col md:flex-row md:items-end justify-between gap-6">
-            <div className="flex items-end gap-5 max-w-3xl">
-              {/* Crisp portrait cover thumb on md+ */}
-              <div className="hidden md:block w-32 lg:w-36 aspect-[2/3] rounded-2xl overflow-hidden liquid-glass shrink-0 shadow-2xl">
-                <MediaImage
-                  src={activeHero.cover}
-                  alt={activeHero.title}
-                  className="w-full h-full object-cover"
-                />
-              </div>
-
-              <div className="space-y-3 min-w-0">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full liquid-pill text-[11px] font-bold uppercase tracking-wider text-white">
-                    <Sparkles className="w-3 h-3 text-amber-300" />
-                    Featured Manga
-                  </span>
-                  {activeHero.status && (
-                    <span className="px-2.5 py-1 rounded-full bg-emerald-500/20 border border-emerald-400/30 text-emerald-200 text-[11px] font-semibold">
-                      {activeHero.status}
-                    </span>
-                  )}
-                  {formatChapterBadge(activeHero.latestChapter) && (
-                    <span className="px-2.5 py-1 rounded-full liquid-pill text-[11px] font-semibold text-white/90">
-                      {formatChapterBadge(activeHero.latestChapter)}
-                    </span>
-                  )}
-                </div>
-
-                <h1 className="text-3xl sm:text-4xl lg:text-5xl font-black tracking-tight leading-[0.98] text-white drop-shadow-xl line-clamp-2">
-                  {activeHero.title}
-                </h1>
-
-                {activeHero.genres?.length > 0 && (
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {activeHero.genres.slice(0, 4).map((genre) => (
-                      <span
-                        key={genre}
-                        className="px-2.5 py-0.5 rounded-full bg-white/10 border border-white/15 text-[11px] font-medium text-white/85"
-                      >
-                        {genre}
-                      </span>
-                    ))}
-                  </div>
-                )}
-
-                {activeHero.description && (
-                  <p className="text-sm text-white/75 line-clamp-2 max-w-2xl leading-relaxed">
-                    {activeHero.description}
-                  </p>
-                )}
-
-                <div className="pt-1 flex flex-wrap items-center gap-3">
-                  <button
-                    type="button"
-                    onClick={() => openManga(activeHero)}
-                    className="inline-flex items-center gap-2 rounded-full bg-white text-black hover:bg-white/90 font-bold text-sm px-6 py-2.5 shadow-xl cursor-pointer transition active:scale-95"
-                  >
-                    <BookOpen className="w-4 h-4" />
-                    Read Chapter 1
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            {/* Slide Controls */}
-            {heroSlides.length > 1 && (
-              <div className="flex items-center gap-2 self-start md:self-end shrink-0">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setHeroPaused(true);
-                    setHeroIndex((prev) => (prev - 1 + heroSlides.length) % heroSlides.length);
-                  }}
-                  aria-label="Previous featured manga"
-                  className="liquid-pill w-8 h-8 inline-flex items-center justify-center text-white/80 hover:text-white cursor-pointer"
-                >
-                  <ChevronLeft className="w-4 h-4" />
-                </button>
-
-                <div className="flex items-center gap-1.5 px-1">
-                  {heroSlides.map((slide, idx) => {
-                    const active = idx === safeHeroIndex;
-                    return (
-                      <button
-                        key={slide.id}
-                        type="button"
-                        aria-label={`Show featured manga ${idx + 1}: ${slide.title}`}
-                        onClick={() => {
-                          setHeroPaused(true);
-                          setHeroIndex(idx);
-                        }}
-                        className={`h-1.5 rounded-full transition-all cursor-pointer ${
-                          active ? 'w-6 bg-white' : 'w-2 bg-white/35 hover:bg-white/60'
-                        }`}
-                      />
-                    );
-                  })}
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setHeroPaused(true);
-                    setHeroIndex((prev) => (prev + 1) % heroSlides.length);
-                  }}
-                  aria-label="Next featured manga"
-                  className="liquid-pill w-8 h-8 inline-flex items-center justify-center text-white/80 hover:text-white cursor-pointer"
-                >
-                  <ChevronRight className="w-4 h-4" />
-                </button>
-              </div>
-            )}
-          </div>
-        </section>
-      )}
-
-      {/* Trending Manga Horizontal Rail (default browse view) */}
-      {!isSearchMode && selectedGenre === 'All' && trendingItems.length > 0 && (
-        <section className="space-y-3" aria-label="Trending Manga">
-          <div className="flex items-center justify-between gap-4">
-            <h2 className="text-lg md:text-xl font-bold tracking-tight text-white">
-              Trending Manga
-            </h2>
-
-            <div className="flex items-center gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={() => scrollRail(-1)}
-                aria-label="Scroll Trending Manga left"
-                className="liquid-pill w-8 h-8 inline-flex items-center justify-center text-white/80 hover:text-white cursor-pointer"
-              >
-                <ChevronLeft className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => scrollRail(1)}
-                aria-label="Scroll Trending Manga right"
-                className="liquid-pill w-8 h-8 inline-flex items-center justify-center text-white/80 hover:text-white cursor-pointer"
-              >
-                <ChevronRight className="w-4 h-4" />
-              </button>
-            </div>
-          </div>
-
-          <div
-            ref={railRef}
-            className="flex gap-3.5 md:gap-4 overflow-x-auto no-scrollbar scroll-smooth pb-2"
-          >
-            {trendingItems.map((item) => (
-              <MangaCard
-                key={`trending-${item.id}`}
-                item={item}
-                onOpen={(selected) => openManga(selected)}
-                className="w-[152px] sm:w-[172px] md:w-[186px] shrink-0"
-              />
-            ))}
-          </div>
-        </section>
-      )}
-
-      {/* Main Catalog / Search Results / Genre Grid */}
-      <section className="space-y-4" aria-label="Manga Catalog">
+      {/* Catalog / Filtered Results Compact Grid */}
+      <section className="space-y-4 pt-2" aria-label="Manga Catalog">
         <div className="flex items-center justify-between gap-3">
           <h2 className="text-lg md:text-xl font-bold tracking-tight text-white">
-            {formatCatalogHeading(submittedQuery, selectedGenre, selectedSource)}
+            {catalogHeading}
           </h2>
           {!showInitialSkeleton && !searching && (
             <span className="liquid-pill px-3 py-1 text-xs font-medium text-white/75">
@@ -724,8 +762,9 @@ export const MangaHubView: React.FC = () => {
           )}
         </div>
 
-        {showInitialSkeleton || (isSearchMode && searching && filteredItems.length === 0) ? (
-          <MangaGridSkeleton count={12} />
+        {showInitialSkeleton ||
+        (isSearchMode && (searching || searchResults === null) && filteredItems.length === 0) ? (
+          <MangaGridSkeleton count={16} />
         ) : catalogError && baseCatalog.length === 0 ? (
           <div className="liquid-glass rounded-3xl p-8 text-center space-y-3">
             <p className="text-sm font-semibold text-white/90">{catalogError}</p>
@@ -760,15 +799,6 @@ export const MangaHubView: React.FC = () => {
                   Show All Genres
                 </button>
               )}
-              {selectedSource !== 'all' && (
-                <button
-                  type="button"
-                  onClick={() => setSelectedSource('all')}
-                  className="liquid-pill px-4 py-2 text-xs font-semibold text-white cursor-pointer"
-                >
-                  All Sources
-                </button>
-              )}
             </div>
           </div>
         ) : filteredItems.length === 0 ? (
@@ -796,21 +826,12 @@ export const MangaHubView: React.FC = () => {
                   Show All Genres
                 </button>
               )}
-              {selectedSource !== 'all' && (
-                <button
-                  type="button"
-                  onClick={() => setSelectedSource('all')}
-                  className="liquid-pill px-4 py-2 text-xs font-semibold text-white cursor-pointer"
-                >
-                  All Sources
-                </button>
-              )}
             </div>
           </div>
         ) : (
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4">
+          <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-7 xl:grid-cols-8 gap-3">
             {filteredItems.map((item) => (
-              <MangaCard
+              <MangaPosterCard
                 key={item.id}
                 item={item}
                 onOpen={(selected) => openManga(selected)}

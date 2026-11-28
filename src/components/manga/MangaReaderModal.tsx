@@ -96,19 +96,6 @@ const MangaPageImage: React.FC<MangaPageImageProps> = ({
   );
 };
 
-const SOURCE_LABELS: Record<MangaItem['source'], string> = {
-  weebcentral: 'Weeb Central',
-  mangapill: 'MangaPill',
-  mangakatana: 'MangaKatana',
-  webtoonclub: 'WebtoonClub',
-  mangadex: 'MangaDex',
-};
-
-function formatSourceLabel(source?: MangaItem['source']): string {
-  if (!source) return '';
-  return SOURCE_LABELS[source] ?? source;
-}
-
 function formatChapterOptionLabel(chap: MangaChapter): string {
   const label = (chap.chapterLabel || '').trim();
   const title = (chap.title || '').trim();
@@ -414,7 +401,6 @@ export const MangaReaderModal: React.FC = () => {
   }
 
   const displayManga = mangaDetail ?? activeManga;
-  const sourceLabel = formatSourceLabel(displayManga.source);
   const maxContentWidth = Math.round(BASE_READER_WIDTH_PX * (zoomPercent / 100));
   const activeChapterDisplay =
     activeChapter?.chapterLabel || chapterTitle || (selectedChapterId ? 'Reading' : 'Chapters');
@@ -453,15 +439,6 @@ export const MangaReaderModal: React.FC = () => {
                 <h1 className="text-sm sm:text-base font-bold text-white truncate">
                   {displayManga.title}
                 </h1>
-                {sourceLabel && (
-                  <span
-                    title={`Source: ${sourceLabel}`}
-                    aria-label={`Source: ${sourceLabel}`}
-                    className="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full bg-white/10 border border-white/15 text-[10px] font-semibold tracking-wide text-white/80 shrink-0"
-                  >
-                    {sourceLabel}
-                  </span>
-                )}
               </div>
               <div className="flex items-center gap-2 mt-0.5">
                 {chapters.length > 0 ? (

@@ -282,11 +282,11 @@ export function createMangaProviders(deps: MangaProviderDeps) {
       items.push({
         id: parsed.id,
         title: titleText,
-        subtitle: latestChapter ? `Latest ${latestChapter}` : 'Weeb Central',
+        subtitle: latestChapter ? `Latest ${latestChapter}` : 'Manga Series',
         cover,
         banner: cover,
         genres: [],
-        description: `Read ${titleText} on Weeb Central.`,
+        description: `Read ${titleText} chapters online in HD.`,
         latestChapter,
         source: 'weebcentral',
       });
@@ -346,7 +346,7 @@ export function createMangaProviders(deps: MangaProviderDeps) {
 
       const subtitle =
         [typeMatch?.[1]?.toUpperCase(), yearMatch?.[1], statusMatch?.[1]].filter(Boolean).join(' • ') ||
-        'Weeb Central';
+        'Manga Series';
 
       seen.add(parsed.id);
       items.push({
@@ -357,7 +357,7 @@ export function createMangaProviders(deps: MangaProviderDeps) {
         banner: cover,
         genres,
         status: statusMatch?.[1],
-        description: `Read ${titleText} on Weeb Central.`,
+        description: `Read ${titleText} chapters online in HD.`,
         source: 'weebcentral',
       });
     });
@@ -435,7 +435,7 @@ export function createMangaProviders(deps: MangaProviderDeps) {
       });
     }
     if (!description) {
-      description = cleanText($('meta[name="description"]').attr('content') || '') || `Read ${title} on Weeb Central.`;
+      description = `Read ${title} chapters online in HD.`;
     }
 
     const genreSet = new Set<string>();
@@ -503,7 +503,7 @@ export function createMangaProviders(deps: MangaProviderDeps) {
     const subtitle =
       [typeLabel ? typeLabel.toUpperCase() : '', chapters.length > 0 ? `${chapters.length} Chapters` : '']
         .filter(Boolean)
-        .join(' • ') || 'Weeb Central';
+        .join(' • ') || 'Manga Series';
 
     const manga: MangaItem = {
       id: `wc-${seriesId}--${slug}`,
@@ -612,12 +612,12 @@ export function createMangaProviders(deps: MangaProviderDeps) {
       items.push({
         id,
         title: titleText,
-        subtitle: latestChapter ? `Latest ${latestChapter}` : 'MangaKatana',
+        subtitle: latestChapter ? `Latest ${latestChapter}` : 'Manga Series',
         cover,
         banner: cover,
         genres,
         status,
-        description: `Read ${titleText} on MangaKatana.`,
+        description: `Read ${titleText} chapters online in HD.`,
         latestChapter,
         source: 'mangakatana',
       });
@@ -639,7 +639,7 @@ export function createMangaProviders(deps: MangaProviderDeps) {
     const cover = wrapMangaImageUrl(rawCover, `${MANGAKATANA_ORIGIN}/`);
 
     const description =
-      cleanText($('.summary p').first().text()) || `Read ${title} on MangaKatana.`;
+      cleanText($('.summary p').first().text()) || `Read ${title} chapters online in HD.`;
 
     const genreSet = new Set<string>();
     $('.info .genres a').each((_i, el) => {
@@ -692,7 +692,7 @@ export function createMangaProviders(deps: MangaProviderDeps) {
     const manga: MangaItem = {
       id: `mk-${slug}`,
       title,
-      subtitle: chapters.length > 0 ? `${chapters.length} Chapters` : 'MangaKatana',
+      subtitle: chapters.length > 0 ? `${chapters.length} Chapters` : 'Manga Series',
       cover,
       banner: cover,
       genres: Array.from(genreSet),
@@ -851,11 +851,11 @@ export function createMangaProviders(deps: MangaProviderDeps) {
       items.push({
         id,
         title: titleText,
-        subtitle: latestChapter ? `Latest ${latestChapter}` : 'WebtoonClub',
+        subtitle: latestChapter ? `Latest ${latestChapter}` : 'Manhwa & Webtoon',
         cover,
         banner: cover,
         genres: cardGenres,
-        description: `Read ${titleText} on WebtoonClub.`,
+        description: `Read ${titleText} chapters online in HD.`,
         latestChapter,
         source: 'webtoonclub',
       });
@@ -919,8 +919,7 @@ export function createMangaProviders(deps: MangaProviderDeps) {
     const description =
       cleanText($('p.whitespace-pre-line').first().text()) ||
       cleanText($('p.leading-relaxed').first().text()) ||
-      cleanText($('meta[name="description"]').attr('content') || '') ||
-      `Read ${title} on WebtoonClub.`;
+      `Read ${title} chapters online in HD.`;
 
     const rawChapters: RawChapterEntry[] = [];
     const seenSegs = new Set<string>();
@@ -969,7 +968,7 @@ export function createMangaProviders(deps: MangaProviderDeps) {
     const manga: MangaItem = {
       id: `wtc-${slug}`,
       title,
-      subtitle: chapters.length > 0 ? `${chapters.length} Chapters` : 'WebtoonClub',
+      subtitle: chapters.length > 0 ? `${chapters.length} Chapters` : 'Manhwa & Webtoon',
       cover,
       banner: cover,
       genres,
