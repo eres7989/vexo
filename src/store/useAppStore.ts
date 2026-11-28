@@ -163,6 +163,7 @@ interface AppState {
   openGame: (game: GameItem) => void;
   closeGame: () => void;
   openManga: (item: MangaItem, chapterId?: string) => void;
+  setActiveMangaChapterId: (chapterId: string | null) => void;
   closeManga: () => void;
 
   toggleFavorite: (item: Track | CinemaItem | GameItem, kind: 'music' | 'movie' | 'anime' | 'game') => Promise<void>;
@@ -225,6 +226,85 @@ function safeStorageSet(key: string, value: string): void {
   }
 }
 
+function safeSessionGet(key: string): string | null {
+  try {
+    return typeof window !== 'undefined' ? window.sessionStorage.getItem(key) : null;
+  } catch {
+    return null;
+  }
+}
+
+function safeSessionSet(key: string, value: string): void {
+  try {
+    if (typeof window !== 'undefined') {
+      window.sessionStorage.setItem(key, value);
+    }
+  } catch {
+    // ignore storage restrictions or quota errors
+  }
+}
+
+function safeSessionRemove(key: string): void {
+  try {
+    if (typeof window !== 'undefined') {
+      window.sessionStorage.removeItem(key);
+    }
+  } catch {
+    // ignore
+  }
+}
+
+interface ParsedHashRoute {
+  tab: AppTab | null;
+  mangaId: string | null;
+  chapterId: string | null;
+}
+
+function readHashRoute(): ParsedHashRoute {
+  if (typeof window === 'undefined') {
+    return { tab: null, mangaId: null, chapterId: null };
+  }
+  const rawHash = window.location.hash.replace(/^#\/?/, '').trim();
+  if (!rawHash) {
+    return { tab: null, mangaId: null, chapterId: null };
+  }
+  const qIdx = rawHash.indexOf('?');
+  const rawPath = qIdx >= 0 ? rawHash.slice(0, qIdx) : rawHash;
+  const rawQuery = qIdx >= 0 ? rawHash.slice(qIdx + 1) : '';
+  const seg = rawPath.split('/')[0]?.trim().toLowerCase() as AppTab;
+  const tab = VALID_TABS.includes(seg) ? seg : null;
+  const params = new URLSearchParams(rawQuery);
+  const mangaId = clampString(params.get('id'), 180) || null;
+  const chapterId = clampString(params.get('ch'), 220) || null;
+  return { tab, mangaId, chapterId };
+}
+
+function writeHashRoute(tab: AppTab, mangaId?: string | null, chapterId?: string | null): void {
+  if (typeof window === 'undefined') return;
+  try {
+    let nextHash = `#/${tab}`;
+    if (tab === 'manga' && mangaId) {
+      const qs = new URLSearchParams({ id: mangaId });
+      if (chapterId) qs.set('ch', chapterId);
+      nextHash = `#/manga?${qs.toString()}`;
+    }
+    if (window.location.hash !== nextHash) {
+      const nextUrl = `${window.location.pathname}${window.location.search}${nextHash}`;
+      window.history.replaceState(null, '', nextUrl);
+    }
+  } catch {
+    // ignore history errors
+  }
+}
+
+function compactMangaForSession(item: MangaItem): MangaItem {
+  return {
+    ...item,
+    chapters: undefined,
+    recentChapters: item.recentChapters?.slice(0, 3),
+  };
+}
+
 function readEnumStorage<T extends string>(key: string, valid: readonly T[], fallback: T): T {
   const raw = safeStorageGet(key) as T | null;
   return raw && valid.includes(raw) ? raw : fallback;
@@ -285,6 +365,15 @@ const VALID_CINEMA_SOURCES: readonly CinemaItem['source'][] = [
 ];
 const VALID_PLAY_MODES: readonly GameItem['playMode'][] = ['builtin', 'emulator', 'embed', 'external'];
 const VALID_GAME_CORES: readonly NonNullable<GameItem['core']>[] = ['nes', 'snes', 'gba', 'n64', 'psx'];
+const VALID_MANGA_SOURCES: readonly MangaItem['source'][] = [
+  'weebcentral',
+  'mangapill',
+  'mangakatana',
+  'webtoonclub',
+  'asurascans',
+  'vortexscans',
+  'mangadex',
+];
 const VALID_BUILTIN_SLUGS: readonly NonNullable<GameItem['builtinSlug']>[] = [
   'neon-pulse',
   'orbit-breaker',
@@ -499,6 +588,61 @@ function sanitizeMediaItem(raw: unknown, kind: MediaKind): Track | CinemaItem | 
   if (kind === 'music') return sanitizeTrack(raw);
   if (kind === 'movie' || kind === 'anime') return sanitizeCinemaItem(raw);
   return sanitizeGameItem(raw);
+}
+
+function sanitizeMangaItem(raw: unknown): MangaItem | null {
+  if (!isPlainObject(raw) || hasForbiddenKeys(raw)) return null;
+  const id = clampString(raw.id, 180);
+  const title = clampString(raw.title, 220);
+  if (!id || !title) return null;
+
+  const source =
+    typeof raw.source === 'string' && VALID_MANGA_SOURCES.includes(raw.source as MangaItem['source'])
+      ? (raw.source as MangaItem['source'])
+      : 'weebcentral';
+  const genres = Array.isArray(raw.genres)
+    ? raw.genres
+        .slice(0, 15)
+        .map((g) => clampString(g, 40))
+        .filter(Boolean)
+    : [];
+  const recentChapters = Array.isArray(raw.recentChapters)
+    ? raw.recentChapters
+        .slice(0, 3)
+        .filter((ch) => isPlainObject(ch) && !hasForbiddenKeys(ch))
+        .map((ch) => ({
+          id: clampString(ch.id, 220),
+          title: clampString(ch.title, 200),
+          number: finiteNumber(ch.number, 0, 0, 100_000),
+          chapterLabel: clampString(ch.chapterLabel, 80),
+          ...(typeof ch.publishedAt === 'string' ? { publishedAt: clampString(ch.publishedAt, 64) } : {}),
+        }))
+        .filter((ch) => Boolean(ch.id))
+    : undefined;
+
+  const subtitle = clampString(raw.subtitle, 200);
+  const banner = sanitizeSafeUrl(raw.banner);
+  const status = clampString(raw.status, 40);
+  const latestChapter = clampString(raw.latestChapter, 80);
+  const updatedAt = clampString(raw.updatedAt, 64);
+
+  return {
+    id,
+    title,
+    ...(subtitle ? { subtitle } : {}),
+    cover: sanitizeSafeUrl(raw.cover) || '/covers/cover-fallback.svg',
+    ...(banner ? { banner } : {}),
+    genres,
+    ...(status ? { status } : {}),
+    description: clampString(raw.description, 2000),
+    ...(latestChapter ? { latestChapter } : {}),
+    ...(recentChapters && recentChapters.length > 0 ? { recentChapters } : {}),
+    ...(typeof raw.rating === 'number' && Number.isFinite(raw.rating)
+      ? { rating: finiteNumber(raw.rating, 0, 0, 10) }
+      : {}),
+    ...(updatedAt ? { updatedAt } : {}),
+    source,
+  };
 }
 
 function isAnimeCinemaItem(item: CinemaItem): boolean {
@@ -879,6 +1023,75 @@ export const useAppStore = create<AppState>((set, get) => {
   const el = audioEngine.getElement();
   const initialNormalize = readBoolStorage('sq_normalize_vol', true);
   const initialStartupTab = readEnumStorage('sq_startup_tab', VALID_TABS, 'music');
+  const initialHashRoute = readHashRoute();
+  const initialSessionManga = (() => {
+    const raw = safeSessionGet('sq_session_manga');
+    if (!raw) return null;
+    try {
+      const parsed = JSON.parse(raw) as unknown;
+      if (!isPlainObject(parsed) || hasForbiddenKeys(parsed)) return null;
+      const item = sanitizeMangaItem(parsed.item);
+      if (!item) return null;
+      const chapterId = clampString(parsed.chapterId, 220) || null;
+      return { item, chapterId };
+    } catch {
+      return null;
+    }
+  })();
+  const initialSessionCinema = (() => {
+    const raw = safeSessionGet('sq_session_cinema');
+    if (!raw) return null;
+    try {
+      const parsed = JSON.parse(raw) as unknown;
+      if (!isPlainObject(parsed) || hasForbiddenKeys(parsed)) return null;
+      const item = sanitizeCinemaItem(parsed.item);
+      if (!item || item.source === 'local' || item.streamUrl?.startsWith('blob:')) return null;
+      const episodeNumber = Math.max(1, Math.floor(finiteNumber(parsed.episodeNumber, 1, 1, 10_000)));
+      const seasonNumber = Math.max(1, Math.floor(finiteNumber(parsed.seasonNumber, 1, 1, 1_000)));
+      return { item, episodeNumber, seasonNumber };
+    } catch {
+      return null;
+    }
+  })();
+  const initialSessionGame = (() => {
+    const raw = safeSessionGet('sq_session_game');
+    if (!raw) return null;
+    try {
+      const parsed = JSON.parse(raw) as unknown;
+      const item = sanitizeGameItem(parsed);
+      if (!item || item.romUrl?.startsWith('blob:')) return null;
+      return item;
+    } catch {
+      return null;
+    }
+  })();
+  const rawSessionTab = safeSessionGet('sq_session_tab') as AppTab | null;
+  const restoredManga =
+    initialSessionManga &&
+    (!initialHashRoute.tab || initialHashRoute.tab === 'manga') &&
+    (!initialHashRoute.mangaId || initialHashRoute.mangaId === initialSessionManga.item.id)
+      ? initialSessionManga.item
+      : null;
+  const restoredMangaChapterId =
+    restoredManga
+      ? initialHashRoute.chapterId ?? initialSessionManga?.chapterId ?? null
+      : null;
+  const restoredCinema =
+    initialSessionCinema &&
+    (!initialHashRoute.tab ||
+      initialHashRoute.tab === 'cinema' ||
+      initialHashRoute.tab === 'anime')
+      ? initialSessionCinema
+      : null;
+  const restoredGame =
+    initialSessionGame && (!initialHashRoute.tab || initialHashRoute.tab === 'games')
+      ? initialSessionGame
+      : null;
+  const initialActiveTab: AppTab =
+    initialHashRoute.tab ||
+    (restoredManga ? 'manga' : null) ||
+    (rawSessionTab && VALID_TABS.includes(rawSessionTab) ? rawSessionTab : null) ||
+    initialStartupTab;
   audioEngine.setVolume(initialNormalize ? Math.min(0.88, 0.9) : 0.9);
   audioEngine.setHandlers({
     onTimeUpdate: (curTime, rawDur) => {
@@ -1187,7 +1400,7 @@ export const useAppStore = create<AppState>((set, get) => {
   };
 
   return {
-    activeTab: initialStartupTab,
+    activeTab: initialActiveTab,
     searchOpen: false,
     settingsOpen: false,
     playerOpen: false,
@@ -1231,16 +1444,16 @@ export const useAppStore = create<AppState>((set, get) => {
     movies: SEED_MOVIES,
     tvShows: [],
     anime: [],
-    activeCinema: null,
-    activeEpisodeNumber: 1,
-    activeSeasonNumber: 1,
+    activeCinema: restoredCinema?.item ?? null,
+    activeEpisodeNumber: restoredCinema?.episodeNumber ?? 1,
+    activeSeasonNumber: restoredCinema?.seasonNumber ?? 1,
 
     games: SEED_GAMES,
-    activeGame: null,
+    activeGame: restoredGame ?? null,
 
     manga: [],
-    activeManga: null,
-    activeMangaChapterId: null,
+    activeManga: restoredManga,
+    activeMangaChapterId: restoredMangaChapterId,
 
     localTracks: [],
     localVideos: [],
@@ -1403,7 +1616,13 @@ export const useAppStore = create<AppState>((set, get) => {
       }
     },
 
-    setTab: (tab) => set({ activeTab: tab, selectedAlbum: null, selectedArtist: null }),
+    setTab: (tab) => {
+      safeSessionSet('sq_session_tab', tab);
+      const curManga = get().activeManga;
+      const curChap = get().activeMangaChapterId;
+      writeHashRoute(tab, tab === 'manga' ? curManga?.id : null, tab === 'manga' ? curChap : null);
+      set({ activeTab: tab, selectedAlbum: null, selectedArtist: null });
+    },
     prefetchTracks: (trackList, limit = 6) => {
       if (typeof window === 'undefined' || !Array.isArray(trackList) || trackList.length === 0) return;
       void loadYouTubeIframeAPI().catch(() => {});
@@ -1755,6 +1974,18 @@ export const useAppStore = create<AppState>((set, get) => {
         activeEpisodeNumber: episodeNumber,
         activeSeasonNumber: resolvedSeason,
       });
+      if (item.source === 'local' || item.streamUrl?.startsWith('blob:')) {
+        safeSessionRemove('sq_session_cinema');
+      } else {
+        safeSessionSet(
+          'sq_session_cinema',
+          JSON.stringify({
+            item: { ...item, episodes: undefined },
+            episodeNumber,
+            seasonNumber: resolvedSeason,
+          })
+        );
+      }
       void get().recordActivity(
         item,
         kind,
@@ -1776,21 +2007,59 @@ export const useAppStore = create<AppState>((set, get) => {
       }
     },
 
-    closeCinema: () => set({ activeCinema: null }),
+    closeCinema: () => {
+      safeSessionRemove('sq_session_cinema');
+      writeHashRoute(get().activeTab);
+      set({ activeCinema: null });
+    },
 
     openGame: (game) => {
+      if (game.romUrl?.startsWith('blob:')) {
+        safeSessionRemove('sq_session_game');
+      } else {
+        safeSessionSet('sq_session_game', JSON.stringify(game));
+      }
       set({ activeGame: game });
       void get().recordActivity(game, 'game');
     },
-    closeGame: () => set({ activeGame: null }),
+    closeGame: () => {
+      safeSessionRemove('sq_session_game');
+      writeHashRoute(get().activeTab);
+      set({ activeGame: null });
+    },
 
     openManga: (item, chapterId) => {
+      const nextChapterId = chapterId ?? null;
+      const compactItem = compactMangaForSession(item);
+      safeSessionSet('sq_session_tab', 'manga');
+      safeSessionSet(
+        'sq_session_manga',
+        JSON.stringify({ item: compactItem, chapterId: nextChapterId })
+      );
+      writeHashRoute('manga', item.id, nextChapterId);
       set({
+        activeTab: 'manga',
         activeManga: item,
-        activeMangaChapterId: chapterId ?? null,
+        activeMangaChapterId: nextChapterId,
       });
     },
-    closeManga: () => set({ activeManga: null, activeMangaChapterId: null }),
+    setActiveMangaChapterId: (chapterId) => {
+      const curManga = get().activeManga;
+      set({ activeMangaChapterId: chapterId });
+      if (curManga) {
+        safeSessionSet(
+          'sq_session_manga',
+          JSON.stringify({ item: compactMangaForSession(curManga), chapterId })
+        );
+        writeHashRoute('manga', curManga.id, chapterId);
+      }
+    },
+    closeManga: () => {
+      safeSessionRemove('sq_session_manga');
+      const curTab = get().activeTab;
+      writeHashRoute(curTab);
+      set({ activeManga: null, activeMangaChapterId: null });
+    },
 
     toggleFavorite: async (item, kind) => {
       const next = new Set(get().favoriteIds);
@@ -2306,6 +2575,22 @@ export const useAppStore = create<AppState>((set, get) => {
       });
 
       void get().scanServerLocalMedia();
+
+      // Hydrate Manga deep-link hash when opened without sessionStorage cache
+      const hashRoute = readHashRoute();
+      if (hashRoute.tab === 'manga' && hashRoute.mangaId && !get().activeManga) {
+        fetch(`/api/manga/detail?id=${encodeURIComponent(hashRoute.mangaId)}`)
+          .then((r) => (r.ok ? r.json() : null))
+          .then((data: { manga?: MangaItem; chapters?: any[] } | null) => {
+            if (data?.manga && !get().activeManga && get().activeTab === 'manga') {
+              const fullManga: MangaItem = Array.isArray(data.chapters)
+                ? { ...data.manga, chapters: data.chapters }
+                : data.manga;
+              get().openManga(fullManga, hashRoute.chapterId ?? undefined);
+            }
+          })
+          .catch(() => {});
+      }
     },
 
     addLocalFiles: (files) => {

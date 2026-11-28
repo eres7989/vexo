@@ -107,16 +107,76 @@ function formatChapterOptionLabel(chap: MangaChapter): string {
   return `${base} — ${title}`;
 }
 
+interface SavedMangaReaderState {
+  chapterId?: string;
+  readingMode?: ReadingMode;
+  zoomPercent?: number;
+  currentPage?: number;
+  scrollTop?: number;
+}
+
+const FORBIDDEN_READER_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+function readSavedReaderState(mangaId: string | undefined): SavedMangaReaderState | null {
+  if (!mangaId || typeof window === 'undefined') return null;
+  try {
+    const raw = window.sessionStorage.getItem(`sq_manga_reader_${mangaId}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+    const proto = Object.getPrototypeOf(parsed);
+    if (proto !== Object.prototype && proto !== null) return null;
+    const rec = parsed as Record<string, unknown>;
+    for (const k of Object.getOwnPropertyNames(rec)) {
+      if (FORBIDDEN_READER_KEYS.has(k)) return null;
+    }
+
+    const out: SavedMangaReaderState = {};
+    if (typeof rec.chapterId === 'string' && rec.chapterId.trim()) {
+      out.chapterId = rec.chapterId.trim().slice(0, 220);
+    }
+    if (rec.readingMode === 'single' || rec.readingMode === 'vertical') {
+      out.readingMode = rec.readingMode;
+    }
+    if (typeof rec.zoomPercent === 'number' && Number.isFinite(rec.zoomPercent)) {
+      out.zoomPercent = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, Math.round(rec.zoomPercent)));
+    }
+    if (typeof rec.currentPage === 'number' && Number.isFinite(rec.currentPage) && rec.currentPage >= 0) {
+      out.currentPage = Math.floor(rec.currentPage);
+    }
+    if (typeof rec.scrollTop === 'number' && Number.isFinite(rec.scrollTop) && rec.scrollTop >= 0) {
+      out.scrollTop = Math.round(rec.scrollTop);
+    }
+    return out;
+  } catch {
+    return null;
+  }
+}
+
+function writeSavedReaderState(mangaId: string | undefined, state: SavedMangaReaderState): void {
+  if (!mangaId || typeof window === 'undefined') return;
+  try {
+    window.sessionStorage.setItem(`sq_manga_reader_${mangaId}`, JSON.stringify(state));
+  } catch {
+    // ignore storage errors
+  }
+}
+
 export const MangaReaderModal: React.FC = () => {
   const {
     activeManga,
     activeMangaChapterId,
+    setActiveMangaChapterId,
     closeManga,
     activePalette,
     glassFinish,
   } = useAppStore();
 
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const verticalPagesRef = useRef<HTMLDivElement | null>(null);
+  const restoredChapterScrollRef = useRef<{ chapterId: string; page: number; scrollTop: number } | null>(null);
+  const pendingScrollRestoreRef = useRef<{ chapterId: string; scrollTop: number } | null>(null);
+  const [hasPendingVerticalRestore, setHasPendingVerticalRestore] = useState(false);
 
   const [mangaDetail, setMangaDetail] = useState<MangaItem | null>(null);
   const [chapters, setChapters] = useState<MangaChapter[]>([]);
@@ -141,9 +201,10 @@ export const MangaReaderModal: React.FC = () => {
     scrollContainerRef.current?.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
   }, []);
 
-  // Load manga detail & chapter list when activeManga changes
+  // Load manga detail & chapter list only when activeManga.id changes (avoid re-fetching on chapter switch)
+  const activeMangaId = activeManga?.id;
   useEffect(() => {
-    if (!activeManga) {
+    if (!activeManga || !activeMangaId) {
       setMangaDetail(null);
       setChapters([]);
       setSelectedChapterId(null);
@@ -153,7 +214,26 @@ export const MangaReaderModal: React.FC = () => {
       setPagesError(null);
       setChapterDrawerOpen(false);
       setReaderControlsOpen(false);
+      restoredChapterScrollRef.current = null;
+      pendingScrollRestoreRef.current = null;
+      setHasPendingVerticalRestore(false);
       return;
+    }
+
+    const savedState = readSavedReaderState(activeManga.id);
+    if (savedState?.readingMode === 'single' || savedState?.readingMode === 'vertical') {
+      setReadingMode(savedState.readingMode);
+    } else {
+      setReadingMode('vertical');
+    }
+    if (
+      typeof savedState?.zoomPercent === 'number' &&
+      savedState.zoomPercent >= MIN_ZOOM &&
+      savedState.zoomPercent <= MAX_ZOOM
+    ) {
+      setZoomPercent(savedState.zoomPercent);
+    } else {
+      setZoomPercent(100);
     }
 
     setMangaDetail(activeManga);
@@ -168,17 +248,46 @@ export const MangaReaderModal: React.FC = () => {
     setReaderControlsOpen(false);
 
     const existingChapters = Array.isArray(activeManga.chapters) ? activeManga.chapters : [];
+    const targetChapFromStore = useAppStore.getState().activeMangaChapterId;
     if (existingChapters.length > 0) {
       setMangaDetail(activeManga);
       setChapters(existingChapters);
       setChaptersLoading(false);
 
       const initialChap =
-        (activeMangaChapterId && existingChapters.find((c) => c.id === activeMangaChapterId)?.id) ||
-        activeMangaChapterId ||
+        (targetChapFromStore &&
+          existingChapters.find((c) => c.id === targetChapFromStore)?.id) ||
+        targetChapFromStore ||
         existingChapters[0]?.id ||
         null;
+      if (initialChap && savedState?.chapterId === initialChap) {
+        const savedPage =
+          typeof savedState.currentPage === 'number' && Number.isFinite(savedState.currentPage)
+            ? savedState.currentPage
+            : 0;
+        const savedScrollTop =
+          savedState.readingMode !== 'single' &&
+          typeof savedState.scrollTop === 'number' &&
+          Number.isFinite(savedState.scrollTop)
+            ? savedState.scrollTop
+            : 0;
+        restoredChapterScrollRef.current = {
+          chapterId: initialChap,
+          page: savedPage,
+          scrollTop: savedScrollTop,
+        };
+        pendingScrollRestoreRef.current =
+          savedScrollTop > 0 ? { chapterId: initialChap, scrollTop: savedScrollTop } : null;
+        setHasPendingVerticalRestore(savedScrollTop > 0);
+      } else {
+        restoredChapterScrollRef.current = null;
+        pendingScrollRestoreRef.current = null;
+        setHasPendingVerticalRestore(false);
+      }
       setSelectedChapterId(initialChap);
+      if (initialChap && initialChap !== targetChapFromStore) {
+        setActiveMangaChapterId(initialChap);
+      }
       return;
     }
 
@@ -204,19 +313,48 @@ export const MangaReaderModal: React.FC = () => {
         setMangaDetail(data?.manga ?? activeManga);
         setChapters(resolvedChapters);
 
+        const latestStoreChap = useAppStore.getState().activeMangaChapterId;
         const initialChap =
-          (activeMangaChapterId &&
-            resolvedChapters.find((c) => c.id === activeMangaChapterId)?.id) ||
-          activeMangaChapterId ||
+          (latestStoreChap &&
+            resolvedChapters.find((c) => c.id === latestStoreChap)?.id) ||
+          latestStoreChap ||
           resolvedChapters[0]?.id ||
           null;
+        if (initialChap && savedState?.chapterId === initialChap) {
+          const savedPage =
+            typeof savedState.currentPage === 'number' && Number.isFinite(savedState.currentPage)
+              ? savedState.currentPage
+              : 0;
+          const savedScrollTop =
+            savedState.readingMode !== 'single' &&
+            typeof savedState.scrollTop === 'number' &&
+            Number.isFinite(savedState.scrollTop)
+              ? savedState.scrollTop
+              : 0;
+          restoredChapterScrollRef.current = {
+            chapterId: initialChap,
+            page: savedPage,
+            scrollTop: savedScrollTop,
+          };
+          pendingScrollRestoreRef.current =
+            savedScrollTop > 0 ? { chapterId: initialChap, scrollTop: savedScrollTop } : null;
+          setHasPendingVerticalRestore(savedScrollTop > 0);
+        } else {
+          restoredChapterScrollRef.current = null;
+          pendingScrollRestoreRef.current = null;
+          setHasPendingVerticalRestore(false);
+        }
         setSelectedChapterId(initialChap);
+        if (initialChap && initialChap !== latestStoreChap) {
+          setActiveMangaChapterId(initialChap);
+        }
       })
       .catch((err: unknown) => {
         if (!active || (err instanceof DOMException && err.name === 'AbortError')) return;
         setChaptersError(err instanceof Error ? err.message : 'Unable to load manga chapters');
-        if (activeMangaChapterId) {
-          setSelectedChapterId(activeMangaChapterId);
+        const latestStoreChap = useAppStore.getState().activeMangaChapterId;
+        if (latestStoreChap) {
+          setSelectedChapterId(latestStoreChap);
         }
       })
       .finally(() => {
@@ -227,7 +365,7 @@ export const MangaReaderModal: React.FC = () => {
       active = false;
       controller.abort();
     };
-  }, [activeManga, activeMangaChapterId, detailRetryTick]);
+  }, [activeMangaId, detailRetryTick, setActiveMangaChapterId]);
 
   // Fetch pages whenever selectedChapterId belongs to activeManga
   useEffect(() => {
@@ -239,6 +377,7 @@ export const MangaReaderModal: React.FC = () => {
 
     const controller = new AbortController();
     let active = true;
+    let rafId: number | null = null;
     setPagesLoading(true);
     setPagesError(null);
     setCurrentPage(0);
@@ -256,11 +395,36 @@ export const MangaReaderModal: React.FC = () => {
         const nextPages = Array.isArray(data?.pages) ? data.pages.filter(Boolean) : [];
         setPages(nextPages);
         setChapterTitle(data?.title || '');
-        setCurrentPage(0);
-        scrollToTop();
+
+        const restored = restoredChapterScrollRef.current;
+        if (restored && restored.chapterId === selectedChapterId) {
+          restoredChapterScrollRef.current = null;
+          const restoredPage = Math.max(0, Math.min(Math.max(0, nextPages.length - 1), restored.page));
+          setCurrentPage(restoredPage);
+          if (restored.scrollTop > 0) {
+            rafId = window.requestAnimationFrame(() => {
+              rafId = null;
+              scrollContainerRef.current?.scrollTo({
+                top: restored.scrollTop,
+                behavior: 'instant' as ScrollBehavior,
+              });
+            });
+          } else {
+            pendingScrollRestoreRef.current = null;
+            setHasPendingVerticalRestore(false);
+          }
+        } else {
+          pendingScrollRestoreRef.current = null;
+          setHasPendingVerticalRestore(false);
+          setCurrentPage(0);
+          scrollToTop();
+        }
       })
       .catch((err: unknown) => {
         if (!active || (err instanceof DOMException && err.name === 'AbortError')) return;
+        restoredChapterScrollRef.current = null;
+        pendingScrollRestoreRef.current = null;
+        setHasPendingVerticalRestore(false);
         setPages([]);
         setPagesError(err instanceof Error ? err.message : 'Unable to load chapter pages');
       })
@@ -270,9 +434,166 @@ export const MangaReaderModal: React.FC = () => {
 
     return () => {
       active = false;
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
       controller.abort();
     };
   }, [activeManga, mangaDetail?.id, selectedChapterId, pagesRetryTick, scrollToTop]);
+
+  // Continuously track vertical image container growth until saved scrollTop can be applied
+  useEffect(() => {
+    if (!hasPendingVerticalRestore || pagesLoading) {
+      return;
+    }
+    const pending = pendingScrollRestoreRef.current;
+    const el = scrollContainerRef.current;
+    const contentEl = verticalPagesRef.current;
+    if (
+      readingMode !== 'vertical' ||
+      pages.length === 0 ||
+      !pending ||
+      pending.chapterId !== selectedChapterId ||
+      !el ||
+      !contentEl
+    ) {
+      pendingScrollRestoreRef.current = null;
+      setHasPendingVerticalRestore(false);
+      return;
+    }
+
+    const targetTop = pending.scrollTop;
+    let settled = false;
+    let settleTimer: number | null = null;
+    let rafId: number | null = null;
+
+    const finishRestore = () => {
+      if (settled) return;
+      settled = true;
+      if (settleTimer !== null) window.clearTimeout(settleTimer);
+      if (hardCapTimer !== null) window.clearTimeout(hardCapTimer);
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+      pendingScrollRestoreRef.current = null;
+      setHasPendingVerticalRestore(false);
+    };
+
+    const applyTargetScroll = () => {
+      if (settled) return;
+      el.scrollTo({ top: targetTop, behavior: 'instant' as ScrollBehavior });
+      const maxReachable = el.scrollHeight - el.clientHeight;
+      if (maxReachable >= targetTop - 4 && Math.abs(el.scrollTop - targetTop) <= 8) {
+        if (settleTimer !== null) window.clearTimeout(settleTimer);
+        settleTimer = window.setTimeout(finishRestore, 250);
+      }
+    };
+
+    const observer =
+      typeof ResizeObserver !== 'undefined'
+        ? new ResizeObserver(() => {
+            applyTargetScroll();
+          })
+        : null;
+    observer?.observe(contentEl);
+
+    const onUserInterrupt = () => {
+      finishRestore();
+    };
+    el.addEventListener('wheel', onUserInterrupt, { passive: true });
+    el.addEventListener('touchstart', onUserInterrupt, { passive: true });
+    el.addEventListener('pointerdown', onUserInterrupt, { passive: true });
+
+    const hardCapTimer = window.setTimeout(() => {
+      applyTargetScroll();
+      finishRestore();
+    }, 3000);
+
+    rafId = window.requestAnimationFrame(() => {
+      rafId = null;
+      applyTargetScroll();
+    });
+
+    return () => {
+      settled = true;
+      if (settleTimer !== null) window.clearTimeout(settleTimer);
+      window.clearTimeout(hardCapTimer);
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+      observer?.disconnect();
+      el.removeEventListener('wheel', onUserInterrupt);
+      el.removeEventListener('touchstart', onUserInterrupt);
+      el.removeEventListener('pointerdown', onUserInterrupt);
+    };
+  }, [hasPendingVerticalRestore, pagesLoading, readingMode, selectedChapterId, pages.length]);
+
+  // Persist reader mode, zoom, chapter, page, and scroll offset once chapter & scroll restore settle
+  useEffect(() => {
+    if (
+      !activeManga?.id ||
+      !selectedChapterId ||
+      chaptersLoading ||
+      pagesLoading ||
+      restoredChapterScrollRef.current ||
+      hasPendingVerticalRestore
+    ) {
+      return;
+    }
+    writeSavedReaderState(activeManga.id, {
+      chapterId: selectedChapterId,
+      readingMode,
+      zoomPercent,
+      currentPage,
+      scrollTop: Math.round(scrollContainerRef.current?.scrollTop || 0),
+    });
+  }, [
+    activeManga?.id,
+    selectedChapterId,
+    readingMode,
+    zoomPercent,
+    currentPage,
+    chaptersLoading,
+    pagesLoading,
+    hasPendingVerticalRestore,
+  ]);
+
+  useEffect(() => {
+    const el = scrollContainerRef.current;
+    if (
+      !el ||
+      !activeManga?.id ||
+      !selectedChapterId ||
+      chaptersLoading ||
+      pagesLoading ||
+      restoredChapterScrollRef.current ||
+      hasPendingVerticalRestore
+    ) {
+      return;
+    }
+    let timer: number | null = null;
+    const onScroll = () => {
+      if (pendingScrollRestoreRef.current || restoredChapterScrollRef.current) return;
+      if (timer !== null) window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        writeSavedReaderState(activeManga.id, {
+          chapterId: selectedChapterId,
+          readingMode,
+          zoomPercent,
+          currentPage,
+          scrollTop: Math.round(el.scrollTop || 0),
+        });
+      }, 150);
+    };
+    el.addEventListener('scroll', onScroll, { passive: true });
+    return () => {
+      if (timer !== null) window.clearTimeout(timer);
+      el.removeEventListener('scroll', onScroll);
+    };
+  }, [
+    activeManga?.id,
+    selectedChapterId,
+    readingMode,
+    zoomPercent,
+    currentPage,
+    chaptersLoading,
+    pagesLoading,
+    hasPendingVerticalRestore,
+  ]);
 
   // Preload next 3 page images in Single Page mode
   useEffect(() => {
@@ -312,12 +633,16 @@ export const MangaReaderModal: React.FC = () => {
   const selectChapter = useCallback(
     (chapId: string) => {
       if (!chapId) return;
+      restoredChapterScrollRef.current = null;
+      pendingScrollRestoreRef.current = null;
+      setHasPendingVerticalRestore(false);
       setSelectedChapterId(chapId);
+      setActiveMangaChapterId(chapId);
       setCurrentPage(0);
       setChapterDrawerOpen(false);
       scrollToTop();
     },
-    [scrollToTop]
+    [scrollToTop, setActiveMangaChapterId]
   );
 
   const goToPage = useCallback(
@@ -808,13 +1133,16 @@ export const MangaReaderModal: React.FC = () => {
             className="w-full mx-auto space-y-8"
             style={{ maxWidth: `${maxContentWidth}px` }}
           >
-            <div className="flex flex-col items-center rounded-2xl overflow-hidden bg-black/50 shadow-2xl">
+            <div
+              ref={verticalPagesRef}
+              className="flex flex-col items-center rounded-2xl overflow-hidden bg-black/50 shadow-2xl"
+            >
               {pages.map((pageUrl, idx) => (
                 <MangaPageImage
                   key={`${selectedChapterId}-${idx}`}
                   src={pageUrl}
                   pageNumber={idx + 1}
-                  eager={idx < 3}
+                  eager={idx < 3 || hasPendingVerticalRestore}
                   className="w-full h-auto block select-none"
                 />
               ))}
