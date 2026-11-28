@@ -473,9 +473,9 @@ export const SettingsModal: React.FC = () => {
         id: 'anondrop-cloud-key',
         category: 'system',
         categoryLabel: 'System & Settings',
-        title: 'AnonDrop Cloud Storage Key',
-        description: 'Anonymous key used when saving downloads to AnonDrop Cloud across devices.',
-        keywords: 'anondrop cloud storage key upload downloads offline',
+        title: 'Cloud Storage Key',
+        description: 'Personal key used when saving downloads to Cloud Storage across devices.',
+        keywords: 'cloud storage key upload downloads offline',
         render: () => (
           <div className="flex flex-wrap items-center gap-2 w-full">
             <input

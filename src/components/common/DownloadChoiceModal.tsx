@@ -68,16 +68,16 @@ export const DownloadChoiceModal: React.FC<DownloadChoiceModalProps> = ({ target
         id: `${target.id}-cloud`,
         kind: target.kind,
         title: target.title,
-        subtitle: `${target.subtitle} • Cloud (AnonDrop)`,
+        subtitle: `${target.subtitle} • Cloud`,
         cover: target.cover,
         filename: target.filename,
         downloadUrl: uploaded.url,
-        source: 'anondrop-cloud',
+        source: 'cloud',
         item: target.item,
       });
       setStatusMsg({
         ok: true,
-        text: 'Uploaded to AnonDrop cloud & saved to Library → Downloads.',
+        text: 'Uploaded to Cloud & saved to Library → Downloads.',
       });
     } catch (err) {
       setStatusMsg({
@@ -154,9 +154,9 @@ export const DownloadChoiceModal: React.FC<DownloadChoiceModalProps> = ({ target
               )}
             </div>
             <div className="min-w-0 flex-1">
-              <p className="text-sm font-bold text-white">Save to Cloud (AnonDrop)</p>
+              <p className="text-sm font-bold text-white">Save to Cloud</p>
               <p className="text-xs text-white/60">
-                Uploads to your AnonDrop key & saves link in Library → Downloads.
+                Uploads to your Cloud Storage key &amp; saves link in Library → Downloads.
               </p>
             </div>
           </button>
