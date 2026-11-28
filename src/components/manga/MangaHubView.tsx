@@ -1,35 +1,16 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   BookOpen,
   ChevronLeft,
   ChevronRight,
-  Loader2,
   RefreshCw,
-  Search,
   Star,
-  X,
 } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
 import type { MangaChapter, MangaItem } from '../../types/media';
 import { MediaImage } from '../glass/MediaImage';
 
-const DEFAULT_GENRES = [
-  'All',
-  'Action',
-  'Adventure',
-  'Fantasy',
-  'Shounen',
-  'Drama',
-  'Seinen',
-  'Romance',
-  'Mystery',
-  'Sci-Fi',
-  'Supernatural',
-  'Comedy',
-] as const;
-
 const HERO_ROTATION_MS = 7500;
-const SEARCH_DEBOUNCE_MS = 320;
 
 const BLOCKED_MATURE_GENRES = new Set([
   'ecchi',
@@ -549,14 +530,6 @@ export const MangaHubView: React.FC = () => {
   const [catalogRetryTick, setCatalogRetryTick] = useState(0);
   const [latestCatalog, setLatestCatalog] = useState<MangaItem[]>([]);
 
-  // Search & genre filter state
-  const [searchInput, setSearchInput] = useState('');
-  const [submittedQuery, setSubmittedQuery] = useState('');
-  const [searchResults, setSearchResults] = useState<MangaItem[] | null>(null);
-  const [searching, setSearching] = useState(false);
-  const [searchError, setSearchError] = useState<string | null>(null);
-  const [selectedGenre, setSelectedGenre] = useState<string>('All');
-
   // Hero billboard state
   const [heroIndex, setHeroIndex] = useState(0);
   const [heroHovered, setHeroHovered] = useState(false);
@@ -641,112 +614,9 @@ export const MangaHubView: React.FC = () => {
     };
   }, [catalogRetryTick]);
 
-  // Debounce search input -> submittedQuery
-  useEffect(() => {
-    const trimmed = searchInput.trim();
-    if (!trimmed) {
-      setSubmittedQuery('');
-      setSearchError(null);
-      return;
-    }
-
-    const timer = window.setTimeout(() => {
-      setSubmittedQuery(trimmed);
-    }, SEARCH_DEBOUNCE_MS);
-
-    return () => window.clearTimeout(timer);
-  }, [searchInput]);
-
-  // Execute search / genre query against /api/manga/catalog?q=...&genre=...
-  useEffect(() => {
-    const activeGenre = selectedGenre !== 'All' ? selectedGenre : '';
-    if (!submittedQuery && !activeGenre) {
-      setSearchResults(null);
-      setSearchError(null);
-      setSearching(false);
-      return;
-    }
-
-    const controller = new AbortController();
-    let active = true;
-    setSearching(true);
-    setSearchError(null);
-
-    const params = new URLSearchParams();
-    if (submittedQuery) params.set('q', submittedQuery);
-    if (activeGenre) params.set('genre', activeGenre);
-
-    fetch(`/api/manga/catalog?${params.toString()}`, {
-      signal: controller.signal,
-    })
-      .then(async (res) => {
-        if (!res.ok) throw new Error(`Search failed (${res.status})`);
-        return (await res.json()) as { items?: MangaItem[] };
-      })
-      .then((data) => {
-        if (!active) return;
-        setSearchResults(Array.isArray(data?.items) ? dedupeManga(data.items) : []);
-      })
-      .catch((err: unknown) => {
-        if (!active || (err instanceof DOMException && err.name === 'AbortError')) return;
-        setSearchError(err instanceof Error ? err.message : 'Search failed');
-        setSearchResults([]);
-      })
-      .finally(() => {
-        if (active) setSearching(false);
-      });
-
-    return () => {
-      active = false;
-      controller.abort();
-    };
-  }, [submittedQuery, selectedGenre]);
-
-  const handleSearchSubmit = useCallback(
-    (e: React.FormEvent) => {
-      e.preventDefault();
-      const trimmed = searchInput.trim();
-      if (!trimmed) {
-        setSubmittedQuery('');
-        setSearchError(null);
-        return;
-      }
-      setSubmittedQuery(trimmed);
-    },
-    [searchInput]
-  );
-
-  const handleClearSearch = useCallback(() => {
-    setSearchInput('');
-    setSubmittedQuery('');
-    setSearchError(null);
-  }, []);
-
   const baseCatalog = useMemo(
     () => (storeManga.length > 0 ? storeManga : fetchedCatalog),
     [storeManga, fetchedCatalog]
-  );
-
-  const isSearchMode = Boolean(submittedQuery) || selectedGenre !== 'All';
-
-  const genreOptions = useMemo(() => {
-    const knownLower = new Set<string>(DEFAULT_GENRES.map((g) => g.toLowerCase()));
-    const extras: string[] = [];
-    for (const item of baseCatalog) {
-      for (const clean of getCleanSfwGenres(item.genres)) {
-        const key = clean.toLowerCase();
-        if (!knownLower.has(key)) {
-          knownLower.add(key);
-          extras.push(clean);
-        }
-      }
-    }
-    return [...DEFAULT_GENRES, ...extras.slice(0, 6)];
-  }, [baseCatalog]);
-
-  const filteredItems = useMemo(
-    () => (isSearchMode ? searchResults ?? [] : baseCatalog),
-    [isSearchMode, searchResults, baseCatalog]
   );
 
   const heroSlides = useMemo(() => {
@@ -776,8 +646,7 @@ export const MangaHubView: React.FC = () => {
       heroHovered ||
       heroFocused ||
       heroPaused ||
-      prefersReducedMotion ||
-      isSearchMode
+      prefersReducedMotion
     ) {
       return;
     }
@@ -785,7 +654,7 @@ export const MangaHubView: React.FC = () => {
       setHeroIndex((prev) => (prev + 1) % heroSlides.length);
     }, HERO_ROTATION_MS);
     return () => window.clearInterval(timer);
-  }, [heroSlides.length, heroHovered, heroFocused, heroPaused, prefersReducedMotion, isSearchMode]);
+  }, [heroSlides.length, heroHovered, heroFocused, heroPaused, prefersReducedMotion]);
 
   // Curated rails matching Movies section structure without exposing provider names
   const popularRail = useMemo(() => baseCatalog.slice(0, 18), [baseCatalog]);
@@ -816,18 +685,11 @@ export const MangaHubView: React.FC = () => {
   }, [baseCatalog]);
 
   const showInitialSkeleton = catalogLoading && baseCatalog.length === 0;
-  const catalogHeading = submittedQuery
-    ? selectedGenre !== 'All'
-      ? `${selectedGenre} Results for "${submittedQuery}"`
-      : `Search Results for "${submittedQuery}"`
-    : selectedGenre === 'All'
-    ? 'All Manga'
-    : `${selectedGenre} Manga`;
 
   return (
     <div className="space-y-6 pb-10">
-      {/* Full-Bleed Hero Showcase matching Movies section (when not actively filtering/searching) */}
-      {!isSearchMode && showInitialSkeleton && (
+      {/* Full-Bleed Hero Showcase matching Movies section */}
+      {showInitialSkeleton && (
         <div className="relative -mx-4 sm:-mx-6 lg:-mx-10 xl:-mx-12 2xl:-mx-16 -mt-[max(12px,env(safe-area-inset-top))] md:-mt-24 min-h-[460px] md:min-h-[580px] lg:min-h-[640px] bg-white/5 animate-pulse flex items-end">
           <div className="w-full px-4 sm:px-6 lg:px-10 xl:px-12 2xl:px-16 pb-12 space-y-3 max-w-xl">
             <div className="h-12 w-3/4 rounded-2xl bg-white/10" />
@@ -837,7 +699,7 @@ export const MangaHubView: React.FC = () => {
         </div>
       )}
 
-      {!isSearchMode && activeHero && (
+      {activeHero && (
         <section
           aria-label="Featured Manga Showcase"
           onMouseEnter={() => setHeroHovered(true)}
@@ -985,64 +847,8 @@ export const MangaHubView: React.FC = () => {
         </section>
       )}
 
-      {/* Search & Genre Toolbar */}
-      <section aria-label="Manga Search and Genre Filters" className="space-y-3 pt-1">
-        <form onSubmit={handleSearchSubmit} className="max-w-xl">
-          <div className="liquid-glass rounded-full px-4 py-2 flex items-center gap-3">
-            <Search className="w-4 h-4 text-white/60 shrink-0" aria-hidden="true" />
-            <input
-              type="text"
-              value={searchInput}
-              onChange={(e) => setSearchInput(e.target.value)}
-              placeholder="Search manga & manhwa..."
-              aria-label="Search manga titles"
-              className="flex-1 bg-transparent text-sm text-white placeholder:text-white/45 min-w-0 focus:outline-none"
-            />
-            {searching && (
-              <Loader2 className="w-4 h-4 text-white/70 animate-spin shrink-0" aria-label="Searching" />
-            )}
-            {searchInput && (
-              <button
-                type="button"
-                onClick={handleClearSearch}
-                aria-label="Clear manga search"
-                className="w-6 h-6 rounded-full bg-white/15 hover:bg-white/25 inline-flex items-center justify-center text-white/80 hover:text-white cursor-pointer shrink-0 transition"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            )}
-          </div>
-        </form>
-
-        <div
-          className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1"
-          role="tablist"
-          aria-label="Filter manga by genre"
-        >
-          {genreOptions.map((genre) => {
-            const isSelected = selectedGenre === genre;
-            return (
-              <button
-                key={genre}
-                type="button"
-                role="tab"
-                aria-selected={isSelected}
-                onClick={() => setSelectedGenre(genre)}
-                className={`min-h-[38px] sm:min-h-0 px-3.5 py-2 sm:py-1.5 rounded-full text-xs whitespace-nowrap cursor-pointer transition shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60 ${
-                  isSelected
-                    ? 'liquid-active-pill text-white font-semibold'
-                    : 'liquid-pill text-white/75 hover:text-white font-medium'
-                }`}
-              >
-                {genre}
-              </button>
-            );
-          })}
-        </div>
-      </section>
-
-      {/* Default Browse View: Horizontal Rails + Compact Grid (matches Movies) */}
-      {!isSearchMode && !showInitialSkeleton && baseCatalog.length > 0 && (
+      {/* Browse View: Horizontal Rails + Latest Updates + Compact Grid */}
+      {!showInitialSkeleton && baseCatalog.length > 0 && (
         <div className="space-y-8 pt-1">
           <MangaRail
             title="Popular Manga"
@@ -1074,21 +880,18 @@ export const MangaHubView: React.FC = () => {
         </div>
       )}
 
-      {/* Catalog / Filtered Results Compact Grid */}
+      {/* Catalog Compact Grid */}
       <section className="space-y-4 pt-2" aria-label="Manga Catalog">
         <div className="flex items-center justify-between gap-3">
-          <h2 className="text-lg md:text-xl font-bold tracking-tight text-white">
-            {catalogHeading}
-          </h2>
-          {!showInitialSkeleton && !searching && (
+          <h2 className="text-lg md:text-xl font-bold tracking-tight text-white">All Manga</h2>
+          {!showInitialSkeleton && (
             <span className="liquid-pill px-3 py-1 text-xs font-medium text-white/75">
-              {filteredItems.length} {filteredItems.length === 1 ? 'title' : 'titles'}
+              {baseCatalog.length} {baseCatalog.length === 1 ? 'title' : 'titles'}
             </span>
           )}
         </div>
 
-        {showInitialSkeleton ||
-        (isSearchMode && (searching || searchResults === null) && filteredItems.length === 0) ? (
+        {showInitialSkeleton ? (
           <MangaGridSkeleton count={16} />
         ) : catalogError && baseCatalog.length === 0 ? (
           <div className="liquid-glass rounded-3xl p-8 text-center space-y-3">
@@ -1102,60 +905,14 @@ export const MangaHubView: React.FC = () => {
               Retry Catalog
             </button>
           </div>
-        ) : searchError && isSearchMode ? (
-          <div className="liquid-glass rounded-3xl p-8 text-center space-y-3">
-            <p className="text-sm font-semibold text-white/90">{searchError}</p>
-            <div className="flex flex-wrap items-center justify-center gap-2">
-              {submittedQuery && (
-                <button
-                  type="button"
-                  onClick={handleClearSearch}
-                  className="liquid-pill px-4 py-2 text-xs font-semibold text-white cursor-pointer"
-                >
-                  Clear Search
-                </button>
-              )}
-              {selectedGenre !== 'All' && (
-                <button
-                  type="button"
-                  onClick={() => setSelectedGenre('All')}
-                  className="liquid-pill px-4 py-2 text-xs font-semibold text-white cursor-pointer"
-                >
-                  Show All Genres
-                </button>
-              )}
-            </div>
-          </div>
-        ) : filteredItems.length === 0 ? (
+        ) : baseCatalog.length === 0 ? (
           <div className="liquid-glass rounded-3xl p-10 text-center space-y-3">
             <BookOpen className="w-8 h-8 mx-auto text-white/40" />
-            <p className="text-sm font-semibold text-white/85">
-              No manga matched your current filter.
-            </p>
-            <div className="flex flex-wrap items-center justify-center gap-2">
-              {submittedQuery && (
-                <button
-                  type="button"
-                  onClick={handleClearSearch}
-                  className="liquid-pill px-4 py-2 text-xs font-semibold text-white cursor-pointer"
-                >
-                  Clear Search
-                </button>
-              )}
-              {selectedGenre !== 'All' && (
-                <button
-                  type="button"
-                  onClick={() => setSelectedGenre('All')}
-                  className="liquid-pill px-4 py-2 text-xs font-semibold text-white cursor-pointer"
-                >
-                  Show All Genres
-                </button>
-              )}
-            </div>
+            <p className="text-sm font-semibold text-white/85">No manga available right now.</p>
           </div>
         ) : (
           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 lg:grid-cols-7 xl:grid-cols-8 gap-x-3 gap-y-4 items-start">
-            {filteredItems.map((item) => (
+            {baseCatalog.map((item) => (
               <MangaPosterCard
                 key={item.id}
                 item={item}
