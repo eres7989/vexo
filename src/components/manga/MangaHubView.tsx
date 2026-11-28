@@ -232,7 +232,7 @@ const MangaPosterCard: React.FC<MangaPosterCardProps> = ({
         <div className="absolute inset-0 bg-gradient-to-t from-black/35 via-transparent to-transparent" />
 
         {item.status && (
-          <span className="absolute top-2 right-2 bg-black/45 backdrop-blur-md border border-white/15 text-white/95 px-1.5 py-0.5 text-[9px] font-bold rounded-md">
+          <span className="absolute top-2 right-2 bg-black/75 border border-white/15 text-white/95 px-1.5 py-0.5 text-[9px] font-bold rounded-md">
             {item.status}
           </span>
         )}

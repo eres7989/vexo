@@ -201,6 +201,14 @@
 .no-scrollbar {
   -ms-overflow-style: none;
   scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
+}
+
+/* Skip offscreen layout/paint for horizontal media rails */
+main section[aria-label] {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 320px;
 }
 
 /* Top 10 outlined Netflix-style rank numbers */
@@ -230,6 +238,8 @@
 
 .animate-mesh {
   animation: meshFloat 14s ease-in-out infinite;
+  will-change: transform;
+  backface-visibility: hidden;
 }
 
 /* Verci Typewriter caret & kinetic lyrics polish */
@@ -269,7 +279,7 @@
   box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.14);
 }
 
-/* Subtle desktop hover & transition polish for glass surfaces */
+/* Subtle desktop hover & transition polish for glass surfaces (compositor-friendly) */
 @media (hover: hover) {
   .liquid-glass,
   .liquid-glass-strong,
@@ -277,18 +287,30 @@
   .liquid-active-pill,
   .liquid-pill {
     transition:
-      background-color 200ms cubic-bezier(0.22, 1, 0.36, 1),
-      border-color 200ms cubic-bezier(0.22, 1, 0.36, 1),
-      box-shadow 220ms cubic-bezier(0.22, 1, 0.36, 1),
-      transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+      background-color 180ms cubic-bezier(0.22, 1, 0.36, 1),
+      border-color 180ms cubic-bezier(0.22, 1, 0.36, 1),
+      transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   .liquid-pill:hover {
     border-color: rgba(255, 255, 255, 0.38);
-    box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.52),
-      inset 0 -1px 0 rgba(255, 255, 255, 0.1),
-      0 14px 32px rgba(0, 0, 0, 0.42);
+  }
+}
+
+/* Lighter glass blur on mobile GPUs for 60fps scrolling */
+@media (max-width: 768px) {
+  .liquid-glass {
+    backdrop-filter: blur(10px) saturate(160%);
+    -webkit-backdrop-filter: blur(10px) saturate(160%);
+  }
+  .liquid-glass-strong {
+    backdrop-filter: blur(12px) saturate(165%);
+    -webkit-backdrop-filter: blur(12px) saturate(165%);
+  }
+  .liquid-chrome,
+  .liquid-pill {
+    backdrop-filter: blur(8px) saturate(165%);
+    -webkit-backdrop-filter: blur(8px) saturate(165%);
   }
 }
 
