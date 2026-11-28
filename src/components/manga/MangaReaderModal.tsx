@@ -5,6 +5,7 @@ import {
   BookOpen,
   ChevronLeft,
   ChevronRight,
+  Download,
   List,
   Loader2,
   Minus,
@@ -885,8 +886,22 @@ export const MangaReaderModal: React.FC = () => {
               </button>
             </div>
 
-            {/* Prev / Next Chapter */}
+            {/* Download + Prev / Next Chapter */}
             <div className="inline-flex items-center gap-1 sm:gap-1.5">
+              {selectedChapterId && (pages.length > 0 || paragraphs.length > 0) && (
+                <a
+                  href={`/api/manga/download?chapterId=${encodeURIComponent(selectedChapterId)}&title=${encodeURIComponent(
+                    mangaDetail?.title || activeManga?.title || 'chapter'
+                  )}`}
+                  download
+                  aria-label={paragraphs.length > 0 ? 'Download chapter as TXT' : 'Download chapter as CBZ'}
+                  title={paragraphs.length > 0 ? 'Download chapter (.txt)' : 'Download chapter (.cbz)'}
+                  className="liquid-pill min-h-[40px] min-w-[40px] sm:min-h-0 sm:min-w-0 sm:h-8 sm:px-2.5 text-[11px] font-semibold inline-flex items-center justify-center gap-1 text-white/90 hover:text-white cursor-pointer"
+                >
+                  <Download className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
+                  <span className="hidden lg:inline">{paragraphs.length > 0 ? 'TXT' : 'CBZ'}</span>
+                </a>
+              )}
               <button
                 type="button"
                 onClick={() => prevChapter && selectChapter(prevChapter.id)}

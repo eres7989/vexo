@@ -57,11 +57,13 @@ import {
   getWatchHubFeed,
 } from './watchHub.js';
 import {
+  fetchMangaPageBuffer,
   getMangaCatalog,
   getMangaDetail,
   getMangaPages,
   handleMangaImageProxy,
 } from './manga.js';
+import { buildStoreZip, sanitizeDownloadFilename } from './cbz.js';
 
 const app = express();
 process.on('unhandledRejection', (err) => { console.error('[UnhandledRejection]', err); });
@@ -2754,6 +2756,80 @@ app.get('/api/manga/pages', async (req, res) => {
 
 app.get('/api/manga/image', async (req, res) => {
   await handleMangaImageProxy(req, res);
+});
+
+app.get('/api/manga/download', async (req, res) => {
+  const chapterId = String(req.query.chapterId || '').trim();
+  const titleHint = String(req.query.title || '').trim();
+  if (!chapterId) {
+    res.status(400).json({ error: 'Missing chapterId' });
+    return;
+  }
+
+  try {
+    const result = await getMangaPages(chapterId);
+    if (!result) {
+      res.status(404).json({ error: 'Chapter not found' });
+      return;
+    }
+
+    const baseName = [titleHint, result.title].filter(Boolean).join(' - ') || 'chapter';
+
+    // Novel chapter -> formatted UTF-8 .txt download
+    if (Array.isArray(result.paragraphs) && result.paragraphs.length > 0) {
+      const filename = sanitizeDownloadFilename(baseName, 'txt');
+      const header = [titleHint, result.title].filter(Boolean).join('\n');
+      const body = `${header ? `${header}\n${'='.repeat(40)}\n\n` : ''}${result.paragraphs.join('\n\n')}\n`;
+      res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+      res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.send(body);
+      return;
+    }
+
+    // Manga / Manhwa chapter -> standard .cbz archive
+    if (!Array.isArray(result.pages) || result.pages.length === 0) {
+      res.status(502).json({ error: 'Chapter pages unavailable' });
+      return;
+    }
+
+    const pageUrls = result.pages.slice(0, 200);
+    const downloaded: Array<{ name: string; data: Buffer } | null> = new Array(pageUrls.length).fill(null);
+    let totalBytes = 0;
+    const MAX_CBZ_BYTES = 100 * 1024 * 1024;
+    let nextIdx = 0;
+
+    const worker = async () => {
+      while (nextIdx < pageUrls.length) {
+        const idx = nextIdx++;
+        if (totalBytes >= MAX_CBZ_BYTES) return;
+        const page = await fetchMangaPageBuffer(pageUrls[idx]);
+        if (!page) continue;
+        if (totalBytes + page.data.length > MAX_CBZ_BYTES) continue;
+        totalBytes += page.data.length;
+        const pad = String(idx + 1).padStart(3, '0');
+        downloaded[idx] = { name: `${pad}.${page.ext}`, data: page.data };
+      }
+    };
+
+    await Promise.all(Array.from({ length: Math.min(6, pageUrls.length) }, () => worker()));
+    const validEntries = downloaded.filter((entry): entry is { name: string; data: Buffer } => entry !== null);
+
+    if (validEntries.length === 0) {
+      res.status(502).json({ error: 'Failed to download chapter pages' });
+      return;
+    }
+
+    const cbzBuffer = buildStoreZip(validEntries);
+    const filename = sanitizeDownloadFilename(baseName, 'cbz');
+    res.setHeader('Content-Type', 'application/vnd.comicbook+zip');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.setHeader('Content-Length', String(cbzBuffer.length));
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.send(cbzBuffer);
+  } catch {
+    res.status(502).json({ error: 'Failed to package chapter download' });
+  }
 });
 
 // ---------------- LOCAL MEDIA LIBRARY & RANGE STREAMING ----------------

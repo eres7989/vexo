@@ -1971,6 +1971,79 @@ function sniffImageMime(buf: Buffer): string | null {
   return null;
 }
 
+export async function fetchMangaPageBuffer(
+  pageUrl: string,
+): Promise<{ data: Buffer; ext: string } | null> {
+  let rawUrl = pageUrl.trim();
+  let rawRef = '';
+
+  if (rawUrl.startsWith('/api/manga/image?')) {
+    try {
+      const localParsed = new URL(rawUrl, 'http://localhost');
+      rawUrl = localParsed.searchParams.get('url') || '';
+      rawRef = localParsed.searchParams.get('ref') || '';
+    } catch {
+      return null;
+    }
+  }
+
+  if (!rawUrl.startsWith('http://') && !rawUrl.startsWith('https://')) {
+    return null;
+  }
+
+  let parsedInitial: URL;
+  try {
+    parsedInitial = new URL(rawUrl);
+  } catch {
+    return null;
+  }
+
+  if (!isAllowedMangaImageHostname(parsedInitial.hostname)) {
+    return null;
+  }
+
+  const referer = resolveSafeReferer(rawRef, parsedInitial.hostname);
+
+  try {
+    const { response: upstream } = await fetchWithSafeRedirectsDetailed(
+      parsedInitial.toString(),
+      {
+        headers: {
+          'User-Agent': DEFAULT_UA,
+          Accept: 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8',
+          'Accept-Encoding': 'identity',
+          Referer: referer,
+        },
+        signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+      },
+      3,
+      (redirectTarget) => {
+        if (!isAllowedMangaImageHostname(redirectTarget.hostname)) {
+          throw new Error('Redirect to disallowed image host');
+        }
+      },
+    );
+
+    if (!upstream.ok) {
+      await upstream.body?.cancel().catch(() => {});
+      return null;
+    }
+
+    const buf = Buffer.from(await upstream.arrayBuffer());
+    if (buf.length === 0 || buf.length > 15 * 1024 * 1024) return null;
+
+    const ct = (upstream.headers.get('content-type') || '').toLowerCase();
+    let ext = 'jpg';
+    if (ct.includes('png') || /\.png(?:\?|$)/i.test(rawUrl)) ext = 'png';
+    else if (ct.includes('webp') || /\.webp(?:\?|$)/i.test(rawUrl)) ext = 'webp';
+    else if (ct.includes('gif') || /\.gif(?:\?|$)/i.test(rawUrl)) ext = 'gif';
+
+    return { data: buf, ext };
+  } catch {
+    return null;
+  }
+}
+
 export async function handleMangaImageProxy(req: Request, res: Response): Promise<void> {
   const rawUrl = String(req.query.url || '').trim();
   const rawRef = String(req.query.ref || '').trim();
