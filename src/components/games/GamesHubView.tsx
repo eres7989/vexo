@@ -11,6 +11,8 @@ import {
 import { useAppStore } from '../../store/useAppStore';
 import type { GameItem } from '../../types/media';
 import { GameDownloadsModal, type DownloadableGameItem } from './GameDownloadsModal';
+import { ResilientImage } from '../common/ResilientImage';
+import { fetchJsonWithRetry } from '../../lib/fetchWithRetry';
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 
@@ -248,18 +250,11 @@ const GameCard: React.FC<{ game: GameItem; onPlay: (g: GameItem) => void; badge?
   >
     {/* Poster */}
     <div className="relative aspect-[2/3] w-full rounded-[14px] overflow-hidden bg-white/5 border border-white/10 group-hover:border-white/30 transition">
-      <img
-        src={game.thumbnail || '/covers/cover-fallback.svg'}
+      <ResilientImage
+        src={game.thumbnail}
         alt={game.title}
         loading="lazy"
         className="w-full h-full object-cover group-hover:scale-105 transition duration-500"
-        onError={(e) => {
-          const img = e.currentTarget;
-          if (!img.dataset.fallbackApplied) {
-            img.dataset.fallbackApplied = '1';
-            img.src = '/covers/cover-fallback.svg';
-          }
-        }}
       />
 
       {/* Gradient overlay */}
@@ -361,14 +356,11 @@ export const GamesHubView: React.FC = () => {
 
   useEffect(() => {
     let active = true;
-    fetch('/api/games/downloads')
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data) => {
-        if (active && Array.isArray(data?.items)) {
-          setDownloadableGames(data.items);
-        }
-      })
-      .catch(() => {});
+    void fetchJsonWithRetry<{ items?: DownloadableGameItem[] }>('/api/games/downloads').then((data) => {
+      if (active && Array.isArray(data?.items)) {
+        setDownloadableGames(data.items);
+      }
+    });
     return () => {
       active = false;
     };

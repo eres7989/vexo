@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Download, ExternalLink, HardDrive, Loader2, Search, X } from 'lucide-react';
+import { ResilientImage } from '../common/ResilientImage';
+import { fetchJsonWithRetry } from '../../lib/fetchWithRetry';
 
 export interface DownloadableGameItem {
   slug: string;
@@ -96,14 +98,12 @@ export const GameDownloadsModal: React.FC<GameDownloadsModalProps> = ({
     let active = true;
     setDetailLoading(true);
     setDetail(null);
-    fetch(`/api/games/download-detail?slug=${encodeURIComponent(selectedGame.slug)}`)
-      .then((r) => (r.ok ? r.json() : null))
+    void fetchJsonWithRetry<{ detail?: DownloadableGameDetail }>(
+      `/api/games/download-detail?slug=${encodeURIComponent(selectedGame.slug)}`
+    )
       .then((data) => {
         if (!active) return;
         setDetail(data?.detail || null);
-      })
-      .catch(() => {
-        if (active) setDetail(null);
       })
       .finally(() => {
         if (active) setDetailLoading(false);
@@ -311,7 +311,7 @@ export const GameDownloadsModal: React.FC<GameDownloadsModalProps> = ({
                 >
                   <div className="relative aspect-[2/3] w-full rounded-2xl overflow-hidden bg-gradient-to-br from-white/10 to-white/[0.03] border border-white/10 group-hover:border-white/35 transition">
                     {game.coverVertical || game.cover ? (
-                      <img
+                      <ResilientImage
                         src={game.coverVertical || game.cover}
                         alt={game.title}
                         loading="lazy"

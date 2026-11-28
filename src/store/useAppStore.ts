@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { fetchJsonWithRetry } from '../lib/fetchWithRetry';
 import type {
   ActivityEntry,
   Album,
@@ -2501,113 +2502,92 @@ export const useAppStore = create<AppState>((set, get) => {
 
       void get().initCloudAuth();
 
-      // Fetch live free catalogs independently so each tab renders as soon as its API resolves
-      fetch('/api/music/discover')
-        .then((r) => (r.ok ? r.json() : null))
-        .then((musicVal) => {
-          if (Array.isArray(musicVal?.tracks) && musicVal.tracks.length > 0) {
-            const liveTracks: Track[] = musicVal.tracks;
-            const merged = [...liveTracks, ...SEED_TRACKS];
-            const firstLive = liveTracks[0];
-            const shouldPromote = !get().isPlaying && get().currentTrack?.id === SEED_TRACKS[0].id;
-            set({
-              tracks: merged,
-              queue: merged,
-              ...(shouldPromote && firstLive ? { currentTrack: firstLive, duration: firstLive.duration || 200 } : {}),
+      // Fetch live free catalogs independently with automatic retry so each tab renders reliably
+      void fetchJsonWithRetry<{ tracks?: Track[] }>('/api/music/discover').then((musicVal) => {
+        if (Array.isArray(musicVal?.tracks) && musicVal.tracks.length > 0) {
+          const liveTracks: Track[] = musicVal.tracks;
+          const merged = [...liveTracks, ...SEED_TRACKS];
+          const firstLive = liveTracks[0];
+          const shouldPromote = !get().isPlaying && get().currentTrack?.id === SEED_TRACKS[0].id;
+          set({
+            tracks: merged,
+            queue: merged,
+            ...(shouldPromote && firstLive ? { currentTrack: firstLive, duration: firstLive.duration || 200 } : {}),
+          });
+          if (shouldPromote && firstLive?.cover) {
+            void extractPaletteFromImage(firstLive.cover, firstLive.title).then((p) => {
+              if (!get().isPlaying && get().currentTrack?.id === firstLive.id) {
+                set({ activePalette: p });
+              }
             });
-            if (shouldPromote && firstLive?.cover) {
-              void extractPaletteFromImage(firstLive.cover, firstLive.title).then((p) => {
-                if (!get().isPlaying && get().currentTrack?.id === firstLive.id) {
-                  set({ activePalette: p });
-                }
-              });
+          }
+          get().prefetchTracks(liveTracks.slice(0, 6), 6);
+        }
+      });
+
+      void fetchJsonWithRetry<WatchHubPayload>('/api/cinema/watch-hub').then((watchHubVal) => {
+        if (watchHubVal && typeof watchHubVal === 'object' && Array.isArray(watchHubVal.hero)) {
+          set({ watchHub: watchHubVal });
+        }
+      });
+
+      void fetchJsonWithRetry<{ items?: CinemaItem[] }>('/api/movies/catalog').then((moviesVal) => {
+        if (Array.isArray(moviesVal?.items) && moviesVal.items.length > 0) {
+          const liveMovies: CinemaItem[] = moviesVal.items;
+          const seen = new Set<string>();
+          const deduped: CinemaItem[] = [];
+          for (const m of [...liveMovies, ...SEED_MOVIES]) {
+            const key = m.tmdbId ? `tmdb-${m.tmdbId}` : m.id;
+            if (!seen.has(key)) {
+              seen.add(key);
+              deduped.push(m);
             }
-            get().prefetchTracks(liveTracks.slice(0, 6), 6);
           }
-        })
-        .catch(() => {});
+          set({ movies: deduped });
+        }
+      });
 
-      fetch('/api/cinema/watch-hub')
-        .then((r) => (r.ok ? r.json() : null))
-        .then((watchHubVal) => {
-          if (watchHubVal && typeof watchHubVal === 'object' && Array.isArray((watchHubVal as WatchHubPayload).hero)) {
-            set({ watchHub: watchHubVal as WatchHubPayload });
-          }
-        })
-        .catch(() => {});
-
-      fetch('/api/movies/catalog')
-        .then((r) => (r.ok ? r.json() : null))
-        .then((moviesVal) => {
-          if (Array.isArray(moviesVal?.items) && moviesVal.items.length > 0) {
-            const liveMovies: CinemaItem[] = moviesVal.items;
-            const seen = new Set<string>();
-            const deduped: CinemaItem[] = [];
-            for (const m of [...liveMovies, ...SEED_MOVIES]) {
-              const key = m.tmdbId ? `tmdb-${m.tmdbId}` : m.id;
-              if (!seen.has(key)) {
-                seen.add(key);
-                deduped.push(m);
-              }
+      void fetchJsonWithRetry<{ items?: CinemaItem[] }>('/api/tv/catalog').then((tvVal) => {
+        if (Array.isArray(tvVal?.items)) {
+          const liveTv: CinemaItem[] = tvVal.items;
+          const seen = new Set<string>();
+          const deduped: CinemaItem[] = [];
+          for (const t of liveTv) {
+            const key = t.tmdbId ? `tmdb-${t.tmdbId}` : t.id;
+            if (!seen.has(key)) {
+              seen.add(key);
+              deduped.push(t);
             }
-            set({ movies: deduped });
           }
-        })
-        .catch(() => {});
+          set({ tvShows: deduped });
+        }
+      });
 
-      fetch('/api/tv/catalog')
-        .then((r) => (r.ok ? r.json() : null))
-        .then((tvVal) => {
-          if (Array.isArray(tvVal?.items)) {
-            const liveTv: CinemaItem[] = tvVal.items;
-            const seen = new Set<string>();
-            const deduped: CinemaItem[] = [];
-            for (const t of liveTv) {
-              const key = t.tmdbId ? `tmdb-${t.tmdbId}` : t.id;
-              if (!seen.has(key)) {
-                seen.add(key);
-                deduped.push(t);
-              }
+      void fetchJsonWithRetry<{ items?: CinemaItem[] }>('/api/anime/catalog').then((animeVal) => {
+        if (Array.isArray(animeVal?.items)) {
+          set({ anime: animeVal.items });
+        }
+      });
+
+      void fetchJsonWithRetry<{ items?: GameItem[] }>('/api/games/catalog').then((gamesVal) => {
+        if (Array.isArray(gamesVal?.items)) {
+          const seen = new Set<string>();
+          const deduped: GameItem[] = [];
+          for (const g of [...SEED_GAMES, ...gamesVal.items]) {
+            if (g && g.id && !seen.has(g.id)) {
+              seen.add(g.id);
+              deduped.push(g);
             }
-            set({ tvShows: deduped });
           }
-        })
-        .catch(() => {});
+          set({ games: deduped });
+        }
+      });
 
-      fetch('/api/anime/catalog')
-        .then((r) => (r.ok ? r.json() : null))
-        .then((animeVal) => {
-          if (Array.isArray(animeVal?.items)) {
-            set({ anime: animeVal.items });
-          }
-        })
-        .catch(() => {});
-
-      fetch('/api/games/catalog')
-        .then((r) => (r.ok ? r.json() : null))
-        .then((gamesVal) => {
-          if (Array.isArray(gamesVal?.items)) {
-            const seen = new Set<string>();
-            const deduped: GameItem[] = [];
-            for (const g of [...SEED_GAMES, ...(gamesVal.items as GameItem[])]) {
-              if (g && g.id && !seen.has(g.id)) {
-                seen.add(g.id);
-                deduped.push(g);
-              }
-            }
-            set({ games: deduped });
-          }
-        })
-        .catch(() => {});
-
-      fetch('/api/manga/catalog')
-        .then((r) => (r.ok ? r.json() : null))
-        .then((mangaVal) => {
-          if (Array.isArray(mangaVal?.items) && mangaVal.items.length > 0) {
-            set({ manga: mangaVal.items as MangaItem[] });
-          }
-        })
-        .catch(() => {});
+      void fetchJsonWithRetry<{ items?: MangaItem[] }>('/api/manga/catalog').then((mangaVal) => {
+        if (Array.isArray(mangaVal?.items) && mangaVal.items.length > 0) {
+          set({ manga: mangaVal.items });
+        }
+      });
 
       void get().scanServerLocalMedia();
 
