@@ -663,6 +663,70 @@ async function fetchAniListRail(mode: 'series' | 'movie'): Promise<CinemaItem[]>
   });
 }
 
+async function fetchAsianDramasCatalog(): Promise<CinemaItem[]> {
+  const items: CinemaItem[] = [];
+  const seen = new Set<string>();
+
+  const addDramaItem = (rawTitle: string, rawPoster: string, slug: string, prefix: string) => {
+    const clean = rawTitle.replace(/\s+/g, ' ').trim();
+    if (!clean || clean.length < 2) return;
+    const yearMatch = clean.match(/\((19\d\d|20\d\d)\)\s*$/);
+    const year = yearMatch ? Number(yearMatch[1]) : undefined;
+    const title = clean.replace(/\s*\((?:19|20)\d{2}\)\s*$/, '').trim();
+    const key = normalizeTitleKey(title);
+    if (!title || !key || seen.has(key)) return;
+    let poster = '';
+    try {
+      const parsed = new URL(rawPoster.trim(), 'https://dramanice.cl/');
+      if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+        poster = parsed.toString();
+      }
+    } catch {
+      poster = '';
+    }
+    if (!poster) return;
+    seen.add(key);
+    items.push({
+      id: `${prefix}-${slug}`,
+      kind: 'movie',
+      mediaType: 'tv',
+      title,
+      subtitle: year ? `${year} • Asian Drama` : 'Asian Drama',
+      poster,
+      banner: poster,
+      year,
+      rating: 'DRAMA',
+      genres: ['Asian Drama', 'Series'],
+      description: `${title} — Asian Drama Series.`,
+      source: 'tvmaze',
+    });
+  };
+
+  try {
+    const res = await fetch('https://dramanice.cl/', {
+      headers: { 'User-Agent': CINEMA_USER_AGENT },
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+    });
+    if (res.ok) {
+      const $ = load(await res.text());
+      $('a[href*="/drama/"]').each((_i, el) => {
+        if (items.length >= 24) return false;
+        const href = ($(el).attr('href') || '').trim();
+        const m = /\/drama\/([a-z0-9._-]+)\/?$/i.exec(href);
+        if (!m) return;
+        const img = $(el).find('img').first();
+        const poster = img.attr('data-original') || img.attr('data-src') || img.attr('src') || '';
+        const title = $(el).attr('title') || $(el).find('h3, .title').first().text() || $(el).text();
+        addDramaItem(title, poster, m[1].toLowerCase(), 'dn-tv');
+      });
+    }
+  } catch {
+    // non-fatal drama catalog fetch
+  }
+
+  return items.slice(0, 24);
+}
+
 async function buildWatchHubPayload(): Promise<{ payload: WatchHubPayload; degraded: boolean }> {
   const [
     topMoviesRes,
@@ -672,6 +736,7 @@ async function buildWatchHubPayload(): Promise<{ payload: WatchHubPayload; degra
     animeMoviesRes,
     actionRes,
     thrillerRes,
+    dramasRes,
   ] = await Promise.allSettled([
     fetchCinemetaCatalog('/catalog/movie/top.json', 'movie'),
     getTvSeriesCatalog({}),
@@ -680,6 +745,7 @@ async function buildWatchHubPayload(): Promise<{ payload: WatchHubPayload; degra
     fetchAniListRail('movie'),
     fetchCinemetaCatalog('/catalog/movie/top/genre=Action.json', 'movie'),
     fetchCinemetaCatalog('/catalog/movie/top/genre=Thriller.json', 'movie'),
+    fetchAsianDramasCatalog(),
   ]);
 
   const topMoviesMapped = topMoviesRes.status === 'fulfilled' ? topMoviesRes.value : [];
@@ -751,6 +817,8 @@ async function buildWatchHubPayload(): Promise<{ payload: WatchHubPayload; degra
       ? rawThriller
       : movies.filter((m) => m.genres.some((g) => /thriller|mystery|crime|horror|drama/i.test(g))).slice(0, 24);
 
+  const dramas = dramasRes.status === 'fulfilled' ? dramasRes.value : [];
+
   return {
     payload: {
       hero,
@@ -761,6 +829,7 @@ async function buildWatchHubPayload(): Promise<{ payload: WatchHubPayload; degra
       animeMovies,
       action,
       thriller,
+      dramas,
     },
     degraded: usedMovieFallback || usedTvFallback,
   };

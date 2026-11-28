@@ -187,6 +187,7 @@ export interface WatchHubPayload {
   animeMovies: CinemaItem[];
   action: CinemaItem[];
   thriller: CinemaItem[];
+  dramas?: CinemaItem[];
 }
 
 export interface MangaChapter {

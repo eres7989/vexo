@@ -24,6 +24,7 @@ export const CinemaHubView: React.FC = () => {
       : [...movies, ...tvShows].filter((m) =>
           m.genres.some((g) => /thriller|mystery|crime|horror|suspense/i.test(g))
         );
+    const dramas = watchHub?.dramas ?? [];
 
     return {
       hero,
@@ -32,6 +33,7 @@ export const CinemaHubView: React.FC = () => {
       tvSeries,
       action,
       thriller,
+      dramas,
     };
   }, [watchHub, movies, tvShows]);
 
@@ -81,6 +83,15 @@ export const CinemaHubView: React.FC = () => {
           onSelect={(item) => openCinema(item)}
           favoriteIds={favoriteIds}
         />
+        {showcaseData.dramas.length > 0 && (
+          <WatchMediaRail
+            title="Asian Dramas"
+            items={showcaseData.dramas}
+            variant="portrait"
+            onSelect={(item) => openCinema(item)}
+            favoriteIds={favoriteIds}
+          />
+        )}
       </div>
     </div>
   );
