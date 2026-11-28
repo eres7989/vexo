@@ -3,6 +3,7 @@ import { useAppStore } from './store/useAppStore';
 import { AdaptiveBackdrop, finishClass } from './components/glass/LiquidGlassUI';
 import { AmbientEdgeGlow } from './components/glass/AmbientEdgeGlow';
 import { DownloadChoiceModal } from './components/common/DownloadChoiceModal';
+import { WelcomeAuthModal } from './components/auth/WelcomeAuthModal';
 import { FloatingDock } from './components/nav/FloatingDock';
 import { MusicHubView } from './components/music/MusicHubView';
 import { DetailViews } from './components/music/DetailViews';
@@ -103,6 +104,7 @@ export const App: React.FC = () => {
         <PlaylistModal />
       </Suspense>
       <DownloadChoiceModal target={downloadChoiceTarget} onClose={closeDownloadChoice} />
+      <WelcomeAuthModal />
       <AmbientEdgeGlow />
     </div>
   );
