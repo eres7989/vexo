@@ -7,6 +7,7 @@ export const ASURA_SITE_ORIGIN = 'https://asurascans.com';
 export const ASURA_API_ORIGIN = 'https://api.asurascans.com';
 export const VORTEX_SITE_ORIGIN = 'https://vortexscans.org';
 export const VORTEX_API_ORIGIN = 'https://api.vortexscans.org';
+export const MANGADOT_ORIGIN = 'https://mangadot.net';
 
 const VORTEX_GENRES_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
 const STRICT_SLUG_RE = /^[a-z0-9._-]+$/;
@@ -203,6 +204,16 @@ function normalizeIsoTimestamp(raw: string | undefined): string | undefined {
   const date = new Date(ms);
   if (date.getUTCFullYear() < 2000) return undefined;
   return date.toISOString();
+}
+
+export function parseMangaDotId(rawId: string): string | null {
+  const m = rawId.trim().match(/^mdot-(\d{1,12})$/i);
+  return m ? m[1] : null;
+}
+
+export function parseMangaDotChapterId(rawChapterId: string): string | null {
+  const m = rawChapterId.trim().match(/^mdotchap-(\d{1,12})$/i);
+  return m ? m[1] : null;
 }
 
 function formatStatusLabel(rawStatus: string | undefined): string | undefined {
@@ -882,6 +893,260 @@ export function createMangaJsonProviders(deps: MangaJsonProviderDeps) {
     return { pages, title };
   }
 
+  // ---------------- MangaDot (.data React Router turbo-stream) ----------------
+  function decodeTurboStream(arr: unknown): Record<string, any> | null {
+    if (!Array.isArray(arr) || arr.length === 0) return null;
+    const memo = new Map<number, unknown>();
+    const resolve = (val: unknown, depth = 0): unknown => {
+      if (depth > 40) return undefined;
+      if (typeof val !== 'number') return val;
+      if (val < 0 || val >= arr.length) return undefined;
+      if (memo.has(val)) return memo.get(val);
+      const item = arr[val];
+      if (!item || typeof item !== 'object') return item;
+      if (Array.isArray(item)) {
+        const out: unknown[] = [];
+        memo.set(val, out);
+        for (const el of item) {
+          out.push(typeof el === 'number' ? resolve(el, depth + 1) : el);
+        }
+        return out;
+      }
+      const out: Record<string, unknown> = {};
+      memo.set(val, out);
+      for (const [rawKey, rawVal] of Object.entries(item as Record<string, unknown>)) {
+        const resolvedKey = rawKey.startsWith('_')
+          ? String(arr[Number(rawKey.slice(1))] ?? '')
+          : rawKey;
+        if (
+          !resolvedKey ||
+          resolvedKey === '__proto__' ||
+          resolvedKey === 'constructor' ||
+          resolvedKey === 'prototype'
+        ) {
+          continue;
+        }
+        out[resolvedKey] = typeof rawVal === 'number' ? resolve(rawVal, depth + 1) : rawVal;
+      }
+      return out;
+    };
+    const root = resolve(0);
+    return root && typeof root === 'object' && !Array.isArray(root)
+      ? (root as Record<string, any>)
+      : null;
+  }
+
+  function toMangaDotAbsUrl(rawPath: unknown): string {
+    const p = typeof rawPath === 'string' ? rawPath.trim() : '';
+    if (!p) return '';
+    if (p.startsWith('http://') || p.startsWith('https://')) return p;
+    if (p.startsWith('/')) return `${MANGADOT_ORIGIN}${p}`;
+    return `${MANGADOT_ORIGIN}/${p}`;
+  }
+
+  async function searchMangaDot(
+    query: string,
+    genre?: string,
+    sort?: string
+  ): Promise<MangaItem[]> {
+    const params = new URLSearchParams({
+      search: query.trim() || genre?.trim() || 'a',
+      sortBy: sort === 'latest' ? 'latest' : 'popular',
+      sortOrder: 'desc',
+      hideAdult: 'true',
+    });
+    if (genre?.trim()) params.set('genres', genre.trim());
+
+    const res = await fetchUpstreamJson<unknown[]>(
+      `${MANGADOT_ORIGIN}/search.data?${params.toString()}`,
+      `${MANGADOT_ORIGIN}/`
+    );
+    if (res.status >= 400 || !Array.isArray(res.data)) return [];
+    const decoded = decodeTurboStream(res.data);
+    const list = decoded?.['pages/SearchPage']?.data?.payload?.manga_list;
+    if (!Array.isArray(list)) return [];
+
+    const items: MangaItem[] = [];
+    const seen = new Set<string>();
+    for (const raw of list) {
+      if (!raw || typeof raw !== 'object') continue;
+      const idNum = Number(raw.id);
+      if (!Number.isFinite(idNum) || idNum <= 0) continue;
+      if (
+        raw.is_adult === true ||
+        raw.content_rating === 'erotica' ||
+        raw.content_rating === 'pornographic'
+      ) {
+        continue;
+      }
+      const title = stripProviderBranding(cleanText(String(raw.title || '')));
+      if (!title) continue;
+      const genres = Array.isArray(raw.genres)
+        ? raw.genres.map((g: unknown) => cleanText(String(g || ''))).filter(Boolean).slice(0, 6)
+        : [];
+      if (hasMatureContent(genres, title)) continue;
+
+      const id = `mdot-${Math.floor(idNum)}`;
+      if (seen.has(id)) continue;
+      seen.add(id);
+
+      const cover = wrapMangaImageUrl(toMangaDotAbsUrl(raw.photo), `${MANGADOT_ORIGIN}/`);
+      const latestNum = Number(raw.latest_chapter_number ?? raw.chapter_count ?? 0);
+      const latestChapter =
+        Number.isFinite(latestNum) && latestNum > 0 ? `Chapter ${latestNum}` : undefined;
+      const rating = normalizeRating(raw.avg_rating ?? raw.rating);
+      const updatedAt = normalizeIsoTimestamp(raw.last_chapter_date);
+      const chapCount = Number(raw.chapter_count || 0);
+
+      items.push({
+        id,
+        title,
+        subtitle: chapCount > 0 ? `${chapCount} Chapters` : latestChapter || 'Manga',
+        cover,
+        banner: cover,
+        genres,
+        status: formatStatusLabel(raw.status),
+        description: sanitizeMangaDescription(raw.description, title),
+        ...(latestChapter ? { latestChapter } : {}),
+        ...(rating !== undefined ? { rating } : {}),
+        ...(updatedAt ? { updatedAt } : {}),
+        source: 'mangadot',
+      });
+    }
+    return items;
+  }
+
+  async function getMangaDotDetail(mangaId: string): Promise<MangaDetailResult | null> {
+    if (!STRICT_DIGITS_RE.test(mangaId)) return null;
+    const res = await fetchUpstreamJson<unknown[]>(
+      `${MANGADOT_ORIGIN}/manga/${encodeURIComponent(mangaId)}.data`,
+      `${MANGADOT_ORIGIN}/`
+    );
+    if (res.status === 404) return null;
+    if (res.status >= 500) {
+      throw new Error(`MangaDot detail upstream error (${res.status})`);
+    }
+    if (!Array.isArray(res.data)) return null;
+
+    const decoded = decodeTurboStream(res.data);
+    const pageData = decoded?.['pages/MangaDetailPage']?.data;
+    const mangaRaw = pageData?.mangaData?.manga;
+    if (!mangaRaw || typeof mangaRaw !== 'object') return null;
+
+    if (
+      mangaRaw.is_adult === true ||
+      mangaRaw.content_rating === 'erotica' ||
+      mangaRaw.content_rating === 'pornographic'
+    ) {
+      return null;
+    }
+
+    const title = stripProviderBranding(cleanText(String(mangaRaw.title || '')));
+    if (!title) return null;
+    const genres = Array.isArray(mangaRaw.genres)
+      ? mangaRaw.genres.map((g: unknown) => cleanText(String(g || ''))).filter(Boolean).slice(0, 6)
+      : [];
+    if (hasMatureContent(genres, title)) return null;
+
+    const rawRows: any[] = Array.isArray(pageData?.chapterHead?.rows)
+      ? pageData.chapterHead.rows
+      : [];
+    const byNum = new Map<number, { ch: MangaChapter; isEn: boolean }>();
+    for (const row of rawRows) {
+      const chapIdNum = Number(row?.id);
+      if (!Number.isFinite(chapIdNum) || chapIdNum <= 0) continue;
+      const chapNum = Number(row?.chapter_number ?? 0);
+      const isEn = !row?.language || String(row.language).toLowerCase() === 'en';
+      const existing = byNum.get(chapNum);
+      if (existing && (existing.isEn || !isEn)) continue;
+
+      const labelNum = Number.isFinite(chapNum) ? chapNum : 0;
+      const chTitle = stripProviderBranding(cleanText(String(row?.chapter_title || '')));
+      const chapterLabel = `Chapter ${labelNum}`;
+      byNum.set(chapNum, {
+        isEn,
+        ch: {
+          id: `mdotchap-${Math.floor(chapIdNum)}`,
+          title: chTitle || chapterLabel,
+          number: labelNum,
+          chapterLabel,
+          publishedAt: normalizeIsoTimestamp(row?.date_added || row?.created_at),
+        },
+      });
+    }
+
+    const chapters = Array.from(byNum.values())
+      .map((e) => e.ch)
+      .sort((a, b) => a.number - b.number);
+
+    const cover = wrapMangaImageUrl(toMangaDotAbsUrl(mangaRaw.photo), `${MANGADOT_ORIGIN}/`);
+    const banner =
+      wrapMangaImageUrl(toMangaDotAbsUrl(mangaRaw.banner_image), `${MANGADOT_ORIGIN}/`) || cover;
+    const rating = normalizeRating(mangaRaw.avg_rating ?? mangaRaw.rating);
+    const updatedAt = normalizeIsoTimestamp(mangaRaw.last_chapter_date);
+    const latestNum = Number(mangaRaw.latest_chapter_number ?? mangaRaw.chapter_count ?? 0);
+    const latestChapter =
+      chapters.length > 0
+        ? chapters[chapters.length - 1].chapterLabel
+        : Number.isFinite(latestNum) && latestNum > 0
+        ? `Chapter ${latestNum}`
+        : undefined;
+
+    const manga: MangaItem = {
+      id: `mdot-${mangaId}`,
+      title,
+      subtitle:
+        chapters.length > 0
+          ? `${chapters.length} Chapters`
+          : mangaRaw.chapter_count
+          ? `${mangaRaw.chapter_count} Chapters`
+          : 'Manga',
+      cover,
+      banner,
+      genres,
+      status: formatStatusLabel(mangaRaw.status),
+      description: sanitizeMangaDescription(mangaRaw.description, title),
+      ...(latestChapter ? { latestChapter } : {}),
+      ...(rating !== undefined ? { rating } : {}),
+      ...(updatedAt ? { updatedAt } : {}),
+      source: 'mangadot',
+      chapters,
+    };
+
+    return { manga, chapters };
+  }
+
+  async function getMangaDotPages(chapterId: string): Promise<MangaPagesResult | null> {
+    if (!STRICT_DIGITS_RE.test(chapterId)) return null;
+    const res = await fetchUpstreamJson<unknown[]>(
+      `${MANGADOT_ORIGIN}/chapter/${encodeURIComponent(chapterId)}.data`,
+      `${MANGADOT_ORIGIN}/`
+    );
+    if (res.status === 404) return null;
+    if (res.status >= 500) {
+      throw new Error(`MangaDot pages upstream error (${res.status})`);
+    }
+    if (!Array.isArray(res.data)) return null;
+
+    const decoded = decodeTurboStream(res.data);
+    const chapBundle = decoded?.['pages/ChapterReaderPage']?.data?.chapter;
+    const rawImages = Array.isArray(chapBundle?.images) ? chapBundle.images : [];
+    const pages = rawImages
+      .map((img: any) => wrapMangaImageUrl(toMangaDotAbsUrl(img?.url), `${MANGADOT_ORIGIN}/`))
+      .filter(Boolean);
+
+    const chNum = chapBundle?.chapter?.chapter_number;
+    const chTitle = stripProviderBranding(cleanText(String(chapBundle?.chapter?.chapter_title || '')));
+    const title =
+      chNum !== undefined && chNum !== null && String(chNum).trim() !== ''
+        ? chTitle && chTitle.toLowerCase() !== `chapter ${chNum}`.toLowerCase()
+          ? `Chapter ${chNum}: ${chTitle}`
+          : `Chapter ${chNum}`
+        : chTitle || undefined;
+
+    return { pages, title };
+  }
+
   return {
     searchAsura,
     getAsuraDetail,
@@ -889,5 +1154,8 @@ export function createMangaJsonProviders(deps: MangaJsonProviderDeps) {
     searchVortex,
     getVortexDetail,
     getVortexPages,
+    searchMangaDot,
+    getMangaDotDetail,
+    getMangaDotPages,
   };
 }

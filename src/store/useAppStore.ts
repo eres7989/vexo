@@ -372,6 +372,7 @@ const VALID_MANGA_SOURCES: readonly MangaItem['source'][] = [
   'webtoonclub',
   'asurascans',
   'vortexscans',
+  'mangadot',
   'mangadex',
 ];
 const VALID_BUILTIN_SLUGS: readonly NonNullable<GameItem['builtinSlug']>[] = [

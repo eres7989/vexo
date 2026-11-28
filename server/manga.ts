@@ -19,8 +19,11 @@ import {
 import {
   ASURA_SITE_ORIGIN,
   createMangaJsonProviders,
+  MANGADOT_ORIGIN,
   parseAsuraChapterId,
   parseAsuraId,
+  parseMangaDotChapterId,
+  parseMangaDotId,
   parseVortexChapterId,
   parseVortexId,
   VORTEX_SITE_ORIGIN,
@@ -59,6 +62,8 @@ const ALLOWED_IMAGE_EXACT_HOSTS = new Set([
   'asurascans.com',
   'storage.vortexscans.org',
   'vortexscans.org',
+  'mangadot.net',
+  'www.mangadot.net',
 ]);
 
 const ALLOWED_IMAGE_SUFFIXES = [
@@ -91,6 +96,8 @@ const ALLOWED_UPSTREAM_HOSTS = new Set([
   'api.vortexscans.org',
   'vortexscans.org',
   'www.vortexscans.org',
+  'mangadot.net',
+  'www.mangadot.net',
 ]);
 
 class DisallowedMangaHostError extends SsrfBlockedError {}
@@ -222,6 +229,9 @@ function resolveSafeReferer(rawRef: string, targetHost: string): string {
   }
   if (lowerHost.includes('vortexscans')) {
     return `${VORTEX_SITE_ORIGIN}/`;
+  }
+  if (lowerHost.includes('mangadot')) {
+    return `${MANGADOT_ORIGIN}/`;
   }
   if (lowerHost.includes('anilist')) {
     return ANILIST_ORIGIN;
@@ -998,6 +1008,7 @@ const VALID_MANGA_SOURCES = new Set<MangaSourceFilter>([
   'webtoonclub',
   'asurascans',
   'vortexscans',
+  'mangadot',
   'mangadex',
 ]);
 
@@ -1550,6 +1561,12 @@ export async function getMangaCatalog(
     } catch {
       items = [];
     }
+  } else if (source === 'mangadot') {
+    try {
+      items = await jsonProviders.searchMangaDot(q, genre, sort);
+    } catch {
+      items = [];
+    }
   } else if (source === 'mangadex') {
     try {
       items = await searchMangaDexCatalog(q, genre, sort);
@@ -1562,6 +1579,7 @@ export async function getMangaCatalog(
         ? [
             jsonProviders.searchAsura(q, genre, sort),
             jsonProviders.searchVortex(q, genre, sort),
+            jsonProviders.searchMangaDot(q, genre, sort),
             providers.searchMangaKatana(q, genre, sort),
             searchMangaPillCatalog(q, genre, sort),
           ]
@@ -1572,6 +1590,7 @@ export async function getMangaCatalog(
             providers.searchWebtoonClub(q, genre),
             jsonProviders.searchAsura(q, genre, sort),
             jsonProviders.searchVortex(q, genre, sort),
+            jsonProviders.searchMangaDot(q, genre, sort),
           ]
     );
 
@@ -1631,18 +1650,23 @@ export async function getMangaDetail(rawId: string): Promise<MangaDetailResult |
           if (vortexSlug) {
             result = await jsonProviders.getVortexDetail(vortexSlug);
           } else {
-            const mp = parseMangaPillId(id);
-            if (mp) {
-              const res = await fetchUpstreamHtml(`${MANGAPILL_ORIGIN}/manga/${mp.numId}/${mp.slug}`);
-              if (res.status === 404) return null;
-              if (res.status >= 500 || !res.html) {
-                throw new Error(`MangaPill detail upstream error (${res.status})`);
-              }
-              result = parseMangaPillDetail(res.html, mp.numId, mp.slug);
+            const mdotId = parseMangaDotId(id);
+            if (mdotId) {
+              result = await jsonProviders.getMangaDotDetail(mdotId);
             } else {
-              const mdUuid = parseMangaDexMangaId(id);
-              if (!mdUuid) return null;
-              result = await getMangaDexDetail(mdUuid);
+              const mp = parseMangaPillId(id);
+              if (mp) {
+                const res = await fetchUpstreamHtml(`${MANGAPILL_ORIGIN}/manga/${mp.numId}/${mp.slug}`);
+                if (res.status === 404) return null;
+                if (res.status >= 500 || !res.html) {
+                  throw new Error(`MangaPill detail upstream error (${res.status})`);
+                }
+                result = parseMangaPillDetail(res.html, mp.numId, mp.slug);
+              } else {
+                const mdUuid = parseMangaDexMangaId(id);
+                if (!mdUuid) return null;
+                result = await getMangaDexDetail(mdUuid);
+              }
             }
           }
         }
@@ -1692,18 +1716,23 @@ export async function getMangaPages(rawChapterId: string): Promise<MangaPagesRes
           if (vxChapId) {
             result = await jsonProviders.getVortexPages(vxChapId);
           } else {
-            const mpPath = parseMangaPillChapterId(chapterId);
-            if (mpPath) {
-              const res = await fetchUpstreamHtml(`${MANGAPILL_ORIGIN}/${mpPath}`);
-              if (res.status === 404) return null;
-              if (res.status >= 500 || !res.html) {
-                throw new Error(`MangaPill chapter upstream error (${res.status})`);
-              }
-              result = parseMangaPillPages(res.html);
+            const mdotChapId = parseMangaDotChapterId(chapterId);
+            if (mdotChapId) {
+              result = await jsonProviders.getMangaDotPages(mdotChapId);
             } else {
-              const mdUuid = parseMangaDexChapterId(chapterId);
-              if (!mdUuid) return null;
-              result = await getMangaDexPages(mdUuid);
+              const mpPath = parseMangaPillChapterId(chapterId);
+              if (mpPath) {
+                const res = await fetchUpstreamHtml(`${MANGAPILL_ORIGIN}/${mpPath}`);
+                if (res.status === 404) return null;
+                if (res.status >= 500 || !res.html) {
+                  throw new Error(`MangaPill chapter upstream error (${res.status})`);
+                }
+                result = parseMangaPillPages(res.html);
+              } else {
+                const mdUuid = parseMangaDexChapterId(chapterId);
+                if (!mdUuid) return null;
+                result = await getMangaDexPages(mdUuid);
+              }
             }
           }
         }

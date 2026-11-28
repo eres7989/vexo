@@ -217,6 +217,7 @@ export interface MangaItem {
     | 'webtoonclub'
     | 'asurascans'
     | 'vortexscans'
+    | 'mangadot'
     | 'mangadex';
   chapters?: MangaChapter[];
 }
