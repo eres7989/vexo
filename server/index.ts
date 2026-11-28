@@ -42,6 +42,7 @@ import {
 import { resolveQuenqEmbed } from './quenq.js';
 import { getCombinedGamesCatalog, resolveFoundPlayEmbed } from './gamesProviders.js';
 import { resolveItchEmbed } from './webGamePorts.js';
+import { getDownloadableGameDetail, getDownloadableGamesCatalog } from './gameDownloads.js';
 import {
   downloadTorrentFile,
   getCinemaSeasons,
@@ -2646,6 +2647,34 @@ async function checkGameUrlFrameable(embedUrl: string): Promise<boolean> {
   });
   return frameable;
 }
+
+app.get('/api/games/downloads', async (req, res) => {
+  const q = String(req.query.q || '').trim();
+  try {
+    const items = await getDownloadableGamesCatalog(q);
+    res.json({ items, total: items.length });
+  } catch {
+    res.status(502).json({ error: 'Failed to load downloadable games', items: [], total: 0 });
+  }
+});
+
+app.get('/api/games/download-detail', async (req, res) => {
+  const slug = String(req.query.slug || '').trim();
+  if (!slug) {
+    res.status(400).json({ error: 'Missing slug' });
+    return;
+  }
+  try {
+    const detail = await getDownloadableGameDetail(slug);
+    if (!detail) {
+      res.status(404).json({ error: 'Game download not found' });
+      return;
+    }
+    res.json({ detail });
+  } catch {
+    res.status(502).json({ error: 'Failed to load game download details' });
+  }
+});
 
 app.get('/api/games/resolve', async (req, res) => {
   const id = String(req.query.id || '').trim();

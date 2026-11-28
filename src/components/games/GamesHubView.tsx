@@ -2,12 +2,15 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ChevronLeft,
   ChevronRight,
+  Download,
   Gamepad2,
   Play,
+  Search,
   Upload,
 } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
 import type { GameItem } from '../../types/media';
+import { GameDownloadsModal, type DownloadableGameItem } from './GameDownloadsModal';
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 
@@ -350,6 +353,47 @@ const GameRail: React.FC<{
 
 export const GamesHubView: React.FC = () => {
   const { games, localRoms, openGame, addLocalFiles } = useAppStore();
+  const [downloadableGames, setDownloadableGames] = useState<DownloadableGameItem[]>([]);
+  const [downloadsOpen, setDownloadsOpen] = useState(false);
+  const [downloadsInitialQuery, setDownloadsInitialQuery] = useState('');
+  const [downloadsSelectedGame, setDownloadsSelectedGame] = useState<DownloadableGameItem | null>(null);
+  const [bannerSearch, setBannerSearch] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    fetch('/api/games/downloads')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (active && Array.isArray(data?.items)) {
+          setDownloadableGames(data.items);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const openDownloadsBrowser = (query = '', game: DownloadableGameItem | null = null) => {
+    setDownloadsInitialQuery(query);
+    setDownloadsSelectedGame(game);
+    setDownloadsOpen(true);
+  };
+
+  const tileRows = useMemo(() => {
+    const covers = downloadableGames.slice(0, 36).map((g) => ({
+      slug: g.slug,
+      title: g.title,
+      cover: g.cover,
+    }));
+    if (covers.length === 0) return [];
+    const rowSize = Math.max(6, Math.ceil(covers.length / 3));
+    return [
+      covers.slice(0, rowSize),
+      covers.slice(rowSize, rowSize * 2),
+      covers.slice(rowSize * 2),
+    ].filter((r) => r.length > 0);
+  }, [downloadableGames]);
 
   const allGames = useMemo(() => [...localRoms, ...games], [localRoms, games]);
 
@@ -451,6 +495,180 @@ export const GamesHubView: React.FC = () => {
         </label>
       </div>
 
+      {/* Downloadable PC Games Banner (Moving Angled Tile Wall) */}
+      {downloadableGames.length > 0 && (
+        <section
+          aria-label="PC Game Downloads"
+          className="relative rounded-[28px] overflow-hidden border border-white/15 bg-[#09090d] min-h-[300px] sm:min-h-[340px] flex items-center justify-center p-5 sm:p-8"
+        >
+          <style>{`
+            @keyframes vexoTileDriftLeft {
+              0% { transform: translateX(0); }
+              100% { transform: translateX(-50%); }
+            }
+            @keyframes vexoTileDriftRight {
+              0% { transform: translateX(-50%); }
+              100% { transform: translateX(0); }
+            }
+            @media (prefers-reduced-motion: reduce) {
+              .vexo-tile-track { animation: none !important; }
+            }
+          `}</style>
+
+          {/* Moving Tilted Tile Wall Background */}
+          <div
+            aria-hidden="true"
+            className="absolute inset-[-35%] flex flex-col justify-center gap-3 -rotate-[10deg] opacity-55 pointer-events-none select-none"
+          >
+            {tileRows.map((row, rowIdx) => (
+              <div
+                key={rowIdx}
+                className="vexo-tile-track flex gap-3 w-max"
+                style={{
+                  animation: `${rowIdx % 2 === 0 ? 'vexoTileDriftLeft' : 'vexoTileDriftRight'} ${70 + rowIdx * 18}s linear infinite`,
+                }}
+              >
+                {[...row, ...row].map((tile, i) => (
+                  <div
+                    key={`${tile.slug}-${i}`}
+                    className="w-[170px] sm:w-[210px] aspect-[460/215] rounded-xl overflow-hidden border border-white/10 bg-white/5 shrink-0 shadow-lg"
+                  >
+                    <img
+                      src={tile.cover}
+                      alt=""
+                      loading="lazy"
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+                ))}
+              </div>
+            ))}
+          </div>
+
+          {/* Radial Vignette */}
+          <div
+            aria-hidden="true"
+            className="absolute inset-0 pointer-events-none"
+            style={{
+              background:
+                'radial-gradient(circle at center, rgba(9,9,13,0.82) 0%, rgba(9,9,13,0.92) 72%, rgba(9,9,13,0.98) 100%)',
+            }}
+          />
+
+          {/* Centered Glass Card */}
+          <div className="relative z-10 w-full max-w-xl text-center space-y-4">
+            <div className="space-y-1">
+              <h2 className="text-2xl sm:text-3xl font-black tracking-tight text-white">
+                PC Game Downloads
+              </h2>
+              <p className="text-xs sm:text-sm text-white/65">
+                {downloadableGames.length}+ downloadable PC games ready with direct mirrors.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              <button
+                type="button"
+                onClick={() => openDownloadsBrowser('')}
+                className="bg-white hover:bg-white/90 text-black font-black px-5 py-2 rounded-full text-xs inline-flex items-center gap-1.5 shadow-lg transition active:scale-95 cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5" />
+                Explore Catalog
+              </button>
+              <button
+                type="button"
+                onClick={() => openDownloadsBrowser('indie')}
+                className="liquid-pill px-4 py-2 text-xs font-semibold text-white/85 hover:text-white cursor-pointer"
+              >
+                Indie Ports
+              </button>
+              <button
+                type="button"
+                onClick={() => openDownloadsBrowser('action')}
+                className="liquid-pill px-4 py-2 text-xs font-semibold text-white/85 hover:text-white cursor-pointer"
+              >
+                Quick Downloads
+              </button>
+            </div>
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                openDownloadsBrowser(bannerSearch);
+              }}
+              className="relative max-w-md mx-auto"
+            >
+              <Search className="w-4 h-4 text-white/50 absolute left-4 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={bannerSearch}
+                onChange={(e) => setBannerSearch(e.target.value)}
+                placeholder="Search downloadable PC catalog..."
+                className="w-full rounded-full bg-black/70 backdrop-blur-md border border-white/20 pl-10 pr-24 py-2.5 text-xs sm:text-sm text-white placeholder:text-white/45 focus:outline-none focus:border-white/45"
+              />
+              <button
+                type="submit"
+                className="absolute right-1.5 top-1/2 -translate-y-1/2 bg-white text-black font-bold text-[11px] px-3.5 py-1.5 rounded-full cursor-pointer hover:bg-white/90 transition"
+              >
+                Search
+              </button>
+            </form>
+          </div>
+        </section>
+      )}
+
+      {/* Downloadable PC Games Small Rail */}
+      {downloadableGames.length > 0 && (
+        <section className="space-y-3" aria-label="Downloadable PC Games">
+          <div className="flex items-center justify-between gap-4">
+            <h2 className="text-base md:text-lg font-black uppercase tracking-widest text-white">
+              Downloadable PC Games
+            </h2>
+            <button
+              type="button"
+              onClick={() => openDownloadsBrowser('')}
+              className="liquid-pill px-3.5 py-1 text-xs font-semibold text-white/85 hover:text-white cursor-pointer"
+            >
+              View All ({downloadableGames.length})
+            </button>
+          </div>
+          <div className="flex gap-3 md:gap-4 overflow-x-auto no-scrollbar scroll-smooth pb-2">
+            {downloadableGames.slice(0, 16).map((game) => (
+              <button
+                key={game.slug}
+                type="button"
+                onClick={() => openDownloadsBrowser('', game)}
+                className="group w-[136px] sm:w-[152px] lg:w-[155px] xl:w-[165px] shrink-0 text-left flex flex-col cursor-pointer"
+              >
+                <div className="relative aspect-[2/3] w-full rounded-[14px] overflow-hidden bg-white/5 border border-white/10 group-hover:border-white/30 transition">
+                  <img
+                    src={game.coverVertical || game.cover}
+                    alt={game.title}
+                    loading="lazy"
+                    className="w-full h-full object-cover group-hover:scale-105 transition duration-500"
+                  />
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-transparent" />
+                  <span className="absolute top-2 left-2 px-2 py-0.5 rounded-md bg-white text-black text-[9px] font-extrabold uppercase tracking-wide shadow">
+                    DOWNLOAD
+                  </span>
+                  <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition">
+                    <div className="w-10 h-10 rounded-full bg-white/90 text-black flex items-center justify-center shadow-xl">
+                      <Download className="w-4 h-4" />
+                    </div>
+                  </div>
+                </div>
+                <p className="mt-2 px-0.5 text-xs sm:text-sm font-semibold text-white truncate group-hover:text-emerald-300 transition">
+                  {game.title}
+                </p>
+                <p className="px-0.5 text-[11px] text-white/50 truncate">
+                  {game.genres[0] || 'PC Download'}
+                </p>
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
+
       {/* Category Rails */}
       <div className="space-y-10">
         {rails.map((rail) => (
@@ -463,6 +681,14 @@ export const GamesHubView: React.FC = () => {
           />
         ))}
       </div>
+
+      <GameDownloadsModal
+        open={downloadsOpen}
+        onClose={() => setDownloadsOpen(false)}
+        items={downloadableGames}
+        initialQuery={downloadsInitialQuery}
+        initialGame={downloadsSelectedGame}
+      />
     </div>
   );
 };
