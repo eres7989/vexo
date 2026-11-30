@@ -120,7 +120,7 @@ export interface CinemaItem {
   subtitleUrl?: string;
   episodes?: VideoEpisode[];
   seasons?: CinemaSeasonInfo[];
-  source: 'archive' | 'anilist' | 'tvmaze' | 'local' | 'demo' | 'zanix' | 'tmdb';
+  source: 'archive' | 'anilist' | 'tvmaze' | 'local' | 'demo' | 'zanix' | 'tmdb' | 'toonplay';
   anilistId?: number;
   tmdbId?: number;
   imdbId?: string;
@@ -189,6 +189,7 @@ export interface WatchHubPayload {
   animeTopAiring?: CinemaItem[];
   animeUpcoming?: CinemaItem[];
   animeJustFinished?: CinemaItem[];
+  animeCartoons?: CinemaItem[];
   action: CinemaItem[];
   thriller: CinemaItem[];
   dramas?: CinemaItem[];

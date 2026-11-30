@@ -1,6 +1,7 @@
 import { load } from 'cheerio';
 import type { CinemaItem, CinemaSeasonInfo, VideoEpisode, WatchHubPayload } from '../src/types/media.js';
 import { fetchAllAnimeCatalog } from './allanime.js';
+import { getToonPlayHome } from './toonplay.js';
 import { getMovieCatalogFallback, getTvSeriesCatalog } from './torrentclaw.js';
 
 const WATCH_HUB_TTL_MS = 15 * 60 * 1000; // 15 minutes
@@ -893,6 +894,7 @@ async function buildWatchHubPayload(): Promise<{ payload: WatchHubPayload; degra
     actionRes,
     thrillerRes,
     dramasRes,
+    toonPlayRes,
   ] = await Promise.allSettled([
     fetchCinemetaCatalog('/catalog/movie/top.json', 'movie'),
     getTvSeriesCatalog({}),
@@ -906,6 +908,7 @@ async function buildWatchHubPayload(): Promise<{ payload: WatchHubPayload; degra
     fetchCinemetaCatalog('/catalog/movie/top/genre=Action.json', 'movie'),
     fetchCinemetaCatalog('/catalog/movie/top/genre=Thriller.json', 'movie'),
     fetchAsianDramasCatalog(),
+    getToonPlayHome(),
   ]);
 
   const topMoviesMapped = topMoviesRes.status === 'fulfilled' ? topMoviesRes.value : [];
@@ -1003,12 +1006,23 @@ async function buildWatchHubPayload(): Promise<{ payload: WatchHubPayload; degra
     ],
     40
   );
+  const toonPlayHome =
+    toonPlayRes.status === 'fulfilled'
+      ? toonPlayRes.value
+      : { trending: [], latestReleases: [], popularSeries: [], popularMovies: [] };
+
+  const animeCartoons = mergeAnimeLists(
+    [toonPlayHome.trending, toonPlayHome.popularSeries, toonPlayHome.latestReleases],
+    36
+  );
+
   const animeMovies = mergeAnimeLists(
     [
       animeMoviesRes.status === 'fulfilled' ? animeMoviesRes.value : [],
       allAnimeMoviesRes.status === 'fulfilled' ? allAnimeMoviesRes.value : [],
+      toonPlayHome.popularMovies,
     ],
-    32
+    36
   );
   const rawAction = actionRes.status === 'fulfilled' ? actionRes.value.slice(0, 24).map((e) => e.item) : [];
   const rawThriller =
@@ -1037,6 +1051,7 @@ async function buildWatchHubPayload(): Promise<{ payload: WatchHubPayload; degra
       animeTopAiring,
       animeUpcoming,
       animeJustFinished,
+      animeCartoons,
       action,
       thriller,
       dramas,

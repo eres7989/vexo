@@ -38,6 +38,7 @@ export const AnimeHubView: React.FC = () => {
     const topAiring = dedupeAnime(watchHub?.animeTopAiring || []);
     const upcomingAnime = dedupeAnime(watchHub?.animeUpcoming || []);
     const justFinished = dedupeAnime(watchHub?.animeJustFinished || []);
+    const cartoonsAndDubbed = dedupeAnime(watchHub?.animeCartoons || []);
 
     const allAnime = dedupeAnime([
       ...(watchHub?.anime || []),
@@ -46,6 +47,7 @@ export const AnimeHubView: React.FC = () => {
       ...topAiring,
       ...upcomingAnime,
       ...justFinished,
+      ...cartoonsAndDubbed,
       ...anime,
     ]);
 
@@ -86,6 +88,7 @@ export const AnimeHubView: React.FC = () => {
       topAiring,
       upcomingAnime,
       justFinished,
+      cartoonsAndDubbed,
       animeSeries,
       animeMovies,
       actionShounen,
@@ -115,6 +118,15 @@ export const AnimeHubView: React.FC = () => {
           onSelect={(item) => openCinema(item)}
           favoriteIds={favoriteIds}
         />
+        {showcaseData.cartoonsAndDubbed.length > 0 && (
+          <WatchMediaRail
+            title="Cartoons & Hindi / Multi-Dub"
+            items={showcaseData.cartoonsAndDubbed}
+            variant="portrait"
+            onSelect={(item) => openCinema(item)}
+            favoriteIds={favoriteIds}
+          />
+        )}
         {showcaseData.newestAnime.length > 0 && (
           <WatchMediaRail
             title="Newest"

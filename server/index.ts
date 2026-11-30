@@ -33,6 +33,7 @@ import {
 } from './jiosaavn.js';
 import { getHiAnimeEpisodes, getHiAnimeServers, getPlayerHosts, searchHiAnime } from './hianime.js';
 import { fetchAllAnimeCatalog } from './allanime.js';
+import { getToonPlayEpisodes, getToonPlayServers, searchToonPlay } from './toonplay.js';
 import {
   enrichDiscoverTracks,
   fetchSpotifyEmbed,
@@ -1676,7 +1677,7 @@ app.get('/api/anime/catalog', async (req, res) => {
   `;
 
   try {
-    const [anilistRes, allAnimeRes] = await Promise.allSettled([
+    const [anilistRes, allAnimeRes, toonPlayRes] = await Promise.allSettled([
       fetch('https://graphql.anilist.co', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
@@ -1687,6 +1688,7 @@ app.get('/api/anime/catalog', async (req, res) => {
         signal: AbortSignal.timeout(6500),
       }).then(async (r) => (r.ok ? ((await r.json()) as { data?: { Page?: { media?: any[] } } }) : null)),
       fetchAllAnimeCatalog({ query: q || undefined, mode: q ? 'series' : 'latest', limit: 24 }),
+      q ? searchToonPlay(q) : Promise.resolve([]),
     ]);
 
     const json = anilistRes.status === 'fulfilled' ? anilistRes.value : null;
@@ -1717,9 +1719,10 @@ app.get('/api/anime/catalog', async (req, res) => {
     }));
 
     const allAnimeItems = allAnimeRes.status === 'fulfilled' ? allAnimeRes.value : [];
+    const toonPlayItems = toonPlayRes.status === 'fulfilled' ? toonPlayRes.value : [];
     const seenKeys = new Set<string>();
     let items: any[] = [];
-    for (const item of [...anilistItems, ...allAnimeItems]) {
+    for (const item of [...anilistItems, ...allAnimeItems, ...toonPlayItems]) {
       if (items.length >= 36) break;
       const key = item.anilistId
         ? `anilist-${item.anilistId}`
@@ -1760,11 +1763,18 @@ app.get('/api/anime/stream-catalog', async (req, res) => {
 
 app.get('/api/anime/episodes', async (req, res) => {
   const id = String(req.query.id || '').trim();
+  const source = String(req.query.source || '').trim();
+  const season = Math.max(1, Number.parseInt(String(req.query.season || '1'), 10) || 1);
   if (!id) {
     res.status(400).json({ error: 'Missing anime id' });
     return;
   }
   try {
+    if (source === 'toonplay' || id.startsWith('tp:')) {
+      const info = await getToonPlayEpisodes(id, season);
+      res.json(info);
+      return;
+    }
     const episodes = await getHiAnimeEpisodes(id);
     res.json({ episodes });
   } catch {
@@ -1774,6 +1784,7 @@ app.get('/api/anime/episodes', async (req, res) => {
 
 app.get('/api/anime/servers', async (req, res) => {
   const episodeId = String(req.query.episodeId || '').trim();
+  const source = String(req.query.source || '').trim();
   const type = String(req.query.type || 'sub') === 'dub' ? 'dub' : 'sub';
   const aniId = req.query.aniId ? String(req.query.aniId) : null;
   const malId = req.query.malId ? String(req.query.malId) : null;
@@ -1784,6 +1795,15 @@ app.get('/api/anime/servers', async (req, res) => {
     return;
   }
   try {
+    if (
+      source === 'toonplay' ||
+      episodeId.startsWith('episode/') ||
+      episodeId.startsWith('movies/')
+    ) {
+      const servers = await getToonPlayServers(episodeId);
+      res.json({ servers });
+      return;
+    }
     const servers = await getHiAnimeServers(episodeId, type, aniId, malId, epNum);
     res.json({ servers });
   } catch {

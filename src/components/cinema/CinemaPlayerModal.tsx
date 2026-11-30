@@ -397,25 +397,30 @@ export const CinemaPlayerModal: React.FC = () => {
     };
   }, [activeCinema?.id]);
 
-  // Load real zanix episodes when opening a zanix anime
+  // Load real zanix / toonplay episodes when opening a zanix or toonplay anime
   useEffect(() => {
     setZanixEpisodes([]);
     setEpisodesLoadedForId('');
-    if (!activeCinema || activeCinema.source !== 'zanix') {
+    if (!activeCinema || (activeCinema.source !== 'zanix' && activeCinema.source !== 'toonplay')) {
       return;
     }
 
     let cancelled = false;
     const controller = new AbortController();
     const cinemaId = activeCinema.id;
+    const isToonPlay = activeCinema.source === 'toonplay';
+    const seasonParam = isToonPlay ? `&source=toonplay&season=${activeSeasonNumber || 1}` : '';
 
-    fetch(`/api/anime/episodes?id=${encodeURIComponent(cinemaId)}`, {
+    fetch(`/api/anime/episodes?id=${encodeURIComponent(cinemaId)}${seasonParam}`, {
       signal: controller.signal,
     })
       .then((r) => r.json())
-      .then((data: { episodes?: ZanixEpisode[] }) => {
+      .then((data: { episodes?: ZanixEpisode[]; seasons?: CinemaSeasonInfo[] }) => {
         if (!cancelled) {
           setZanixEpisodes(Array.isArray(data.episodes) ? data.episodes : []);
+          if (isToonPlay && Array.isArray(data.seasons) && data.seasons.length > 0) {
+            setFetchedSeasons(data.seasons);
+          }
         }
       })
       .catch(() => {
@@ -433,7 +438,7 @@ export const CinemaPlayerModal: React.FC = () => {
       cancelled = true;
       controller.abort();
     };
-  }, [activeCinema?.id]);
+  }, [activeCinema?.id, activeCinema?.source, activeSeasonNumber]);
 
   // Resolve Movie stream OR Anime Episode Embed
   useEffect(() => {
@@ -507,14 +512,15 @@ export const CinemaPlayerModal: React.FC = () => {
     if (activeCinema.kind === 'anime') {
       const resolveKey = `${activeCinema.id}:${activeEpisodeNumber}:${audioTrackType}`;
       setResolving(true);
-      if (activeCinema.source === 'zanix' && episodesLoadedForId !== activeCinema.id) {
+      const isHostedSeries = activeCinema.source === 'zanix' || activeCinema.source === 'toonplay';
+      if (isHostedSeries && episodesLoadedForId !== activeCinema.id) {
         return;
       }
       const matchedEp = zanixEpisodes.find((e) => e.number === activeEpisodeNumber) || zanixEpisodes[0];
 
       const embedUrl =
-        activeCinema.source === 'zanix' && matchedEp
-          ? `/api/anime/servers?episodeId=${encodeURIComponent(matchedEp.id)}&type=${audioTrackType}&ep=${activeEpisodeNumber}${
+        isHostedSeries && matchedEp
+          ? `/api/anime/servers?episodeId=${encodeURIComponent(matchedEp.id)}&source=${activeCinema.source}&type=${audioTrackType}&ep=${activeEpisodeNumber}${
               matchedEp.aniId ? `&aniId=${encodeURIComponent(matchedEp.aniId)}` : ''
             }${matchedEp.malId ? `&malId=${encodeURIComponent(matchedEp.malId)}` : ''}`
           : `/api/anime/resolve-embed?title=${encodeURIComponent(activeCinema.title)}&ep=${activeEpisodeNumber}&type=${audioTrackType}${
