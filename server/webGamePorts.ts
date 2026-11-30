@@ -460,7 +460,7 @@ function fetchPlayhopLargeHeaders(rawUrl: string, redirectsLeft = 3): Promise<st
       },
     );
     req.on('error', reject);
-    req.setTimeout(FETCH_TIMEOUT_MS, () => req.destroy(new Error('Playhop request timeout')));
+    req.setTimeout(15000, () => req.destroy(new Error('Playhop request timeout')));
     req.end();
   });
 }
@@ -501,18 +501,17 @@ export async function getPlayhopCatalog(): Promise<GameCatalogItem[]> {
   const items: GameCatalogItem[] = [];
   const seen = new Set<string>();
   const entryRe =
-    /"developer":\{"name":"((?:\\.|[^"\\])*)","transliteratedName":"[^"]*","id":\d+\},"categoryIDs":\[([^\]]*)\],"title":"((?:\\.|[^"\\])+)","appSlug":"([^"]+)","appID":(\d+),[\s\S]{0,600}?"cover":\{"prefix-url":"(https:\/\/static\.playhop\.com\/images\/[^"]+)"/g;
+    /"categoryIDs":\[([^\]]*)\],"title":"((?:\\.|[^"\\])+)","appSlug":"([^"]+)","appID":(\d+),[\s\S]{0,900}?"cover":\{"prefix-url":"(https:\/\/static\.playhop\.com\/images\/[^"]+)"/g;
 
   for (const res of settled) {
     if (res.status !== 'fulfilled') continue;
     const { html, defaultGenre } = res.value;
     let m: RegExpExecArray | null;
     while ((m = entryRe.exec(html)) !== null) {
-      const developer = decodeJsonStringLiteral(m[1]).trim() || 'Playhop';
-      const catIds = m[2];
-      const title = decodeJsonStringLiteral(m[3]).trim();
-      const appId = m[5];
-      const coverPrefix = m[6];
+      const catIds = m[1];
+      const title = decodeJsonStringLiteral(m[2]).trim();
+      const appId = m[4];
+      const coverPrefix = m[5];
       if (!title || !appId || !coverPrefix) continue;
 
       const id = `ph-${appId}`;
@@ -529,10 +528,10 @@ export async function getPlayhopCatalog(): Promise<GameCatalogItem[]> {
         genre,
         platform: 'Playhop HTML5',
         thumbnail,
-        description: `Play ${title} by ${developer} in your browser.`,
+        description: `Play ${title} in your browser.`,
         playMode: 'embed',
         externalUrl: pageUrl,
-        developer,
+        developer: 'Playhop',
       });
     }
   }
