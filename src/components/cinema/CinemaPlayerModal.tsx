@@ -118,6 +118,9 @@ export const CinemaPlayerModal: React.FC = () => {
   const [showCustomInput, setShowCustomInput] = useState(false);
   const [showTrailer, setShowTrailer] = useState(false);
   const [showDownloads, setShowDownloads] = useState(false);
+  useEffect(() => {
+    setShowDownloads(false);
+  }, [activeCinema?.id]);
   const [errorMsg, setErrorMsg] = useState('');
 
   // Clean HD streaming state & automated server failover
@@ -769,9 +772,6 @@ export const CinemaPlayerModal: React.FC = () => {
       : activeCinema.episodes || [];
 
   const canDownloadTorrents = activeCinema.source !== 'local';
-  useEffect(() => {
-    setShowDownloads(false);
-  }, [activeCinema.id]);
   const scrollToDownloads = () => {
     setShowDownloads((prev) => {
       const next = !prev;
