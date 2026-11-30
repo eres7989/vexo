@@ -665,3 +665,90 @@ export async function getViverseCatalog(): Promise<GameCatalogItem[]> {
     return [];
   }
 }
+
+// ============================================================================
+// 8. EasyGames (https://easy-games.io/) — HTML5 & Browser Ports (.embed)
+// ============================================================================
+
+const EASYGAMES_URL = 'https://easy-games.io/';
+const EASYGAMES_CATALOG_TTL_MS = 60 * 60 * 1000;
+let easyGamesCatalogCache: { items: GameCatalogItem[]; expiresAt: number } | null = null;
+
+export async function getEasyGamesCatalog(): Promise<GameCatalogItem[]> {
+  if (easyGamesCatalogCache && easyGamesCatalogCache.expiresAt > Date.now()) {
+    return easyGamesCatalogCache.items;
+  }
+
+  try {
+    const html = await fetchHtml(EASYGAMES_URL);
+    const $ = load(html);
+    const items: GameCatalogItem[] = [];
+    const seen = new Set<string>();
+
+    $('a[href]').each((_i, el) => {
+      if (items.length >= 120) return;
+      const href = ($(el).attr('href') || '').trim();
+      if (
+        !href.startsWith('/') ||
+        href.length < 3 ||
+        /^\/(recent|new|hot|trending|games|about|contact|privacy|terms|search|category|tag)\b/i.test(href)
+      ) {
+        return;
+      }
+
+      const img = $(el).find('img').first();
+      const rawSrc = img.attr('src') || img.attr('data-src') || '';
+      if (!rawSrc || /\.svg$|Logo|favicon/i.test(rawSrc)) return;
+
+      const thumbnail = toAbsHttps(rawSrc, EASYGAMES_URL);
+      if (!thumbnail) return;
+
+      const rawTitle = (img.attr('alt') || $(el).text()).replace(/\s+/g, ' ').trim();
+      const title = rawTitle.replace(/^Play\s+/i, '').replace(/\s+game$/i, '').trim();
+      if (!title || title.length < 2) return;
+
+      const slug = slugify(href.replace(/^\/+|\/+$/g, ''));
+      const id = `eg-${slug}`;
+      if (seen.has(id)) return;
+      seen.add(id);
+
+      const cleanPath = href.replace(/\/+$/, '');
+      const externalUrl = toAbsHttps(cleanPath, EASYGAMES_URL);
+      const embedUrl = toAbsHttps(`${cleanPath}.embed`, EASYGAMES_URL);
+      if (!embedUrl || !externalUrl) return;
+
+      const genre = /race|racing|drift|drive|car|moto|traffic/i.test(title)
+        ? 'Racing'
+        : /shoot|gun|gta|igi|fortnite|combat|war|sniper|zombie/i.test(title)
+        ? 'Action'
+        : /puzzle|block|chess|sudoku|2048|word|solitaire/i.test(title)
+        ? 'Puzzle'
+        : /soccer|football|basket|golf|tennis|pool|sport/i.test(title)
+        ? 'Sports'
+        : /adventure|escape|craft|parkour|horror/i.test(title)
+        ? 'Adventure'
+        : 'Arcade';
+
+      items.push({
+        id,
+        title,
+        genre,
+        platform: 'EasyGames HTML5',
+        thumbnail,
+        description: `Play ${title} directly in your browser.`,
+        playMode: 'embed',
+        embedUrl,
+        externalUrl,
+        developer: 'EasyGames',
+      });
+    });
+
+    if (items.length > 0) {
+      easyGamesCatalogCache = { items, expiresAt: Date.now() + EASYGAMES_CATALOG_TTL_MS };
+    }
+    return items;
+  } catch (err) {
+    console.warn('[easygames] fetch failed:', err instanceof Error ? err.message : err);
+    return [];
+  }
+}
