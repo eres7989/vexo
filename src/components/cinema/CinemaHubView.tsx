@@ -47,7 +47,7 @@ export const CinemaHubView: React.FC = () => {
 
   return (
     <div className="space-y-6 pb-8">
-      <div className="flex justify-end">
+      <div className="relative z-20 flex justify-end">
         <button
           type="button"
           onClick={() => {
