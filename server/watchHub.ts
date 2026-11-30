@@ -1041,45 +1041,53 @@ async function buildWatchHubPayload(): Promise<{ payload: WatchHubPayload; degra
       thriller,
       dramas,
     },
-    degraded: usedMovieFallback || usedTvFallback || anime.length === 0 || animeMovies.length === 0 || dramas.length === 0,
+    degraded:
+      usedMovieFallback ||
+      usedTvFallback ||
+      anime.length < 15 ||
+      animeMovies.length < 10 ||
+      action.length < 12 ||
+      thriller.length < 12 ||
+      dramas.length < 8,
   };
 }
 
 /**
  * Returns the aggregated Watch Hub feed across Movies, TV Series, Anime Series,
- * Anime Movies, Action, and Thriller rails with a 15-minute cache and
- * in-flight promise deduplication.
+ * Anime Movies, Action, and Thriller rails with stale-while-revalidate caching
+ * and in-flight promise deduplication so watchers never wait on cache refreshes.
  */
 export async function getWatchHubFeed(): Promise<WatchHubPayload> {
+  const startRefresh = () => {
+    if (watchHubInflight) return watchHubInflight;
+    watchHubInflight = (async () => {
+      const { payload, degraded } = await buildWatchHubPayload();
+      const hasContent =
+        payload.hero.length > 0 ||
+        payload.movies.length > 0 ||
+        payload.tvSeries.length > 0 ||
+        payload.anime.length > 0 ||
+        payload.animeMovies.length > 0 ||
+        payload.action.length > 0 ||
+        payload.thriller.length > 0;
+
+      if (hasContent) {
+        watchHubCache = { payload, builtAt: Date.now(), degraded };
+      }
+      return payload;
+    })().finally(() => {
+      watchHubInflight = null;
+    });
+    return watchHubInflight;
+  };
+
   if (watchHubCache) {
     const ttl = watchHubCache.degraded ? DEGRADED_WATCH_HUB_TTL_MS : WATCH_HUB_TTL_MS;
-    if (Date.now() - watchHubCache.builtAt < ttl) {
-      return watchHubCache.payload;
+    if (Date.now() - watchHubCache.builtAt >= ttl) {
+      void startRefresh().catch(() => {});
     }
+    return watchHubCache.payload;
   }
 
-  if (watchHubInflight) {
-    return watchHubInflight;
-  }
-
-  watchHubInflight = (async () => {
-    const { payload, degraded } = await buildWatchHubPayload();
-    const hasContent =
-      payload.hero.length > 0 ||
-      payload.movies.length > 0 ||
-      payload.tvSeries.length > 0 ||
-      payload.anime.length > 0 ||
-      payload.animeMovies.length > 0 ||
-      payload.action.length > 0 ||
-      payload.thriller.length > 0;
-
-    if (hasContent) {
-      watchHubCache = { payload, builtAt: Date.now(), degraded };
-    }
-    return payload;
-  })().finally(() => {
-    watchHubInflight = null;
-  });
-
-  return watchHubInflight;
+  return startRefresh();
 }
