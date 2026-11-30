@@ -117,6 +117,7 @@ export const CinemaPlayerModal: React.FC = () => {
   const [speed, setSpeed] = useState(1);
   const [showCustomInput, setShowCustomInput] = useState(false);
   const [showTrailer, setShowTrailer] = useState(false);
+  const [showDownloads, setShowDownloads] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
   // Clean HD streaming state & automated server failover
@@ -768,8 +769,19 @@ export const CinemaPlayerModal: React.FC = () => {
       : activeCinema.episodes || [];
 
   const canDownloadTorrents = activeCinema.source !== 'local';
+  useEffect(() => {
+    setShowDownloads(false);
+  }, [activeCinema.id]);
   const scrollToDownloads = () => {
-    document.getElementById('cinema-downloads')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    setShowDownloads((prev) => {
+      const next = !prev;
+      if (next) {
+        window.setTimeout(() => {
+          document.getElementById('cinema-downloads')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }, 60);
+      }
+      return next;
+    });
   };
   const cinemaForDownloads =
     fetchedImdbId && !activeCinema.imdbId ? { ...activeCinema, imdbId: fetchedImdbId } : activeCinema;
@@ -1374,7 +1386,7 @@ export const CinemaPlayerModal: React.FC = () => {
             {/* Title & Synopsis + TorrentClaw Downloads */}
             <div
               className={
-                !hasEpisodes && canDownloadTorrents
+                !hasEpisodes && canDownloadTorrents && showDownloads
                   ? 'grid grid-cols-1 xl:grid-cols-12 gap-6 items-start'
                   : 'space-y-5'
               }
@@ -1382,7 +1394,7 @@ export const CinemaPlayerModal: React.FC = () => {
               {/* Title & Synopsis */}
               <div
                 className={`liquid-glass rounded-[24px] p-4 md:p-5 space-y-2 ${
-                  !hasEpisodes && canDownloadTorrents ? 'xl:col-span-5' : ''
+                  !hasEpisodes && canDownloadTorrents && showDownloads ? 'xl:col-span-5' : ''
                 }`}
               >
                 <h1 className="text-2xl font-extrabold">{activeCinema.title}</h1>
@@ -1397,7 +1409,7 @@ export const CinemaPlayerModal: React.FC = () => {
               </div>
 
               {/* TorrentClaw Magnet & .torrent Download Panel */}
-              {canDownloadTorrents && (
+              {canDownloadTorrents && showDownloads && (
                 <div className={!hasEpisodes ? 'xl:col-span-7 min-w-0' : ''}>
                   <CinemaDownloadPanel
                     cinema={cinemaForDownloads}
