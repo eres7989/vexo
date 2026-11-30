@@ -983,8 +983,21 @@ export const LibraryView: React.FC = () => {
               return;
             }
           }
-          // Cloud entries: always download via our proxy (never expose upstream host)
+          // Cloud entries: open & play/read in-app when item metadata exists;
+          // for cloud music without inline stream, play via /api/cloud/download?inline=1
           if (entry.source === 'cloud' || entry.source === 'anondrop-cloud') {
+            const rawUrl = (entry.downloadUrl || '').trim();
+            if (entry.kind === 'music' && entry.item && /^https:\/\/anondrop\.net\//i.test(rawUrl)) {
+              const cloudAudioUrl = `/api/cloud/download?url=${encodeURIComponent(rawUrl)}&filename=${encodeURIComponent(entry.filename || 'audio.mp3')}&inline=1`;
+              const cloudTrack = { ...(entry.item as Track), audioUrl: cloudAudioUrl };
+              void playTrack(cloudTrack, [cloudTrack]);
+              setPlayerOpen(true);
+              return;
+            }
+            if (entry.item) {
+              launchEntry(entry.kind, entry.item);
+              return;
+            }
             void handleRedownload(entry);
             return;
           }

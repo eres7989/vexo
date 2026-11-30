@@ -2877,10 +2877,23 @@ app.post('/api/cloud/anondrop/upload', async (req, res) => {
   const sourceUrl = String(req.body?.sourceUrl || '').trim();
   const filename = sanitizeDownloadFilename(String(req.body?.filename || 'vexo-media'), '').replace(/\.$/, '') || 'vexo-media.bin';
   const key = String(req.body?.key || '').trim();
+  const wantStream = req.query.stream === '1';
 
   if (!sourceUrl) {
     res.status(400).json({ error: 'Missing sourceUrl' });
     return;
+  }
+
+  const sendProgress = (pct: number, stage: string) => {
+    if (!wantStream || res.writableEnded) return;
+    res.write(`${JSON.stringify({ pct, stage })}\n`);
+  };
+
+  if (wantStream) {
+    res.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    sendProgress(8, 'Fetching media...');
   }
 
   try {
@@ -2890,7 +2903,12 @@ app.post('/api/cloud/anondrop/upload', async (req, res) => {
     } else {
       const parsed = new URL(sourceUrl);
       if (parsed.protocol !== 'https:') {
-        res.status(400).json({ error: 'Only HTTPS or internal /api/ URLs are allowed' });
+        if (wantStream) {
+          res.write(`${JSON.stringify({ error: 'Only HTTPS or internal /api/ URLs are allowed' })}\n`);
+          res.end();
+        } else {
+          res.status(400).json({ error: 'Only HTTPS or internal /api/ URLs are allowed' });
+        }
         return;
       }
       await assertSafePublicUrl(parsed.toString());
@@ -2903,20 +2921,50 @@ app.post('/api/cloud/anondrop/upload', async (req, res) => {
 
     if (!upstream.ok) {
       await upstream.body?.cancel().catch(() => {});
-      res.status(502).json({ error: `Failed to fetch source media (${upstream.status})` });
+      const errMsg = `Failed to fetch source media (${upstream.status})`;
+      if (wantStream) {
+        res.write(`${JSON.stringify({ error: errMsg })}\n`);
+        res.end();
+      } else {
+        res.status(502).json({ error: errMsg });
+      }
       return;
     }
 
+    sendProgress(28, 'Preparing media buffer...');
     const buf = Buffer.from(await upstream.arrayBuffer());
     if (buf.length === 0 || buf.length > 80 * 1024 * 1024) {
-      res.status(413).json({ error: 'Media exceeds 80 MB cloud upload limit' });
+      const errMsg = 'Media exceeds 80 MB cloud upload limit';
+      if (wantStream) {
+        res.write(`${JSON.stringify({ error: errMsg })}\n`);
+        res.end();
+      } else {
+        res.status(413).json({ error: errMsg });
+      }
       return;
     }
 
-    const uploaded = await uploadBufferToAnonDrop({ buffer: buf, filename, key: key || undefined });
-    res.json({ ...uploaded, filename });
+    const uploaded = await uploadBufferToAnonDrop({
+      buffer: buf,
+      filename,
+      key: key || undefined,
+      onProgress: sendProgress,
+    });
+    if (wantStream) {
+      res.write(`${JSON.stringify({ pct: 100, stage: 'Saved to Cloud', done: true, ...uploaded, filename })}\n`);
+      res.end();
+    } else {
+      res.json({ ...uploaded, filename });
+    }
   } catch (err) {
-    res.status(502).json({ error: err instanceof Error ? err.message : 'Cloud upload failed' });
+    const errMsg = err instanceof Error ? err.message : 'Cloud upload failed';
+    if (wantStream) {
+      if (!res.headersSent) res.status(502);
+      res.write(`${JSON.stringify({ error: errMsg })}\n`);
+      res.end();
+    } else {
+      res.status(502).json({ error: errMsg });
+    }
   }
 });
 
@@ -2945,8 +2993,9 @@ app.get('/api/cloud/download', async (req, res) => {
       res.status(502).json({ error: `Cloud download failed (${upstream.status})` });
       return;
     }
+    const inline = req.query.inline === '1';
     res.setHeader('Content-Type', upstream.headers.get('content-type') || 'application/octet-stream');
-    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.setHeader('Content-Disposition', `${inline ? 'inline' : 'attachment'}; filename="${filename}"`);
     res.setHeader('X-Content-Type-Options', 'nosniff');
     const len = upstream.headers.get('content-length');
     if (len) res.setHeader('Content-Length', len);

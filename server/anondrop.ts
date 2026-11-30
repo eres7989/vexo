@@ -25,8 +25,10 @@ export async function uploadBufferToAnonDrop(params: {
   buffer: Buffer;
   filename: string;
   key?: string;
+  onProgress?: (pct: number, stage: string) => void;
 }): Promise<{ url: string; id: string; key: string }> {
   const cleanKey = params.key && KEY_RE.test(params.key.trim()) ? params.key.trim() : await registerAnonDropKey();
+  params.onProgress?.(45, 'Starting cloud session...');
 
   // Step 1: Initiate upload session
   const initUrl = `${ANONDROP_ORIGIN}/initiateupload?filename=${encodeURIComponent(params.filename)}&key=${encodeURIComponent(cleanKey)}`;
@@ -70,9 +72,12 @@ export async function uploadBufferToAnonDrop(params: {
       throw new Error(`AnonDrop chunk ${i} failed (${res.status})`);
     }
     await res.body?.cancel().catch(() => {});
+    const uploadPct = 50 + Math.round(((i + 1) / totalChunks) * 45);
+    params.onProgress?.(uploadPct, `Uploading to cloud (${i + 1}/${totalChunks})...`);
   }
 
   // Step 3: Finalize upload
+  params.onProgress?.(97, 'Finalizing cloud save...');
   const endUrl =
     `${ANONDROP_ORIGIN}/endupload?session_hash=${encodeURIComponent(sessionHash)}` +
     `&size=${totalSize}`;

@@ -23,6 +23,7 @@ interface DownloadChoiceModalProps {
 
 export const DownloadChoiceModal: React.FC<DownloadChoiceModalProps> = ({ target, onClose }) => {
   const [busyMode, setBusyMode] = useState<'local' | 'cloud' | null>(null);
+  const [progress, setProgress] = useState<{ mode: 'local' | 'cloud'; pct: number; label: string } | null>(null);
   const [statusMsg, setStatusMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
   if (!target) return null;
@@ -43,9 +44,12 @@ export const DownloadChoiceModal: React.FC<DownloadChoiceModalProps> = ({ target
 
   const handleLocalOffline = async () => {
     setBusyMode('local');
+    setProgress({ mode: 'local', pct: 0, label: 'Starting...' });
     setStatusMsg(null);
     try {
-      const { sizeBytes } = await saveMediaOffline(target, true);
+      const { sizeBytes } = await saveMediaOffline(target, true, (pct, label) => {
+        setProgress({ mode: 'local', pct, label });
+      });
       await useAppStore.getState().recordDownload({
         id: target.id,
         kind: target.kind,
@@ -68,14 +72,18 @@ export const DownloadChoiceModal: React.FC<DownloadChoiceModalProps> = ({ target
       });
     } finally {
       setBusyMode(null);
+      setProgress(null);
     }
   };
 
   const handleCloudUpload = async () => {
     setBusyMode('cloud');
+    setProgress({ mode: 'cloud', pct: 0, label: 'Starting...' });
     setStatusMsg(null);
     try {
-      const uploaded = await uploadMediaToAnonDrop(target);
+      const uploaded = await uploadMediaToAnonDrop(target, (pct, label) => {
+        setProgress({ mode: 'cloud', pct, label });
+      });
       await useAppStore.getState().recordDownload({
         id: `${target.id}-cloud`,
         kind: target.kind,
@@ -98,6 +106,7 @@ export const DownloadChoiceModal: React.FC<DownloadChoiceModalProps> = ({ target
       });
     } finally {
       setBusyMode(null);
+      setProgress(null);
     }
   };
 
@@ -145,10 +154,29 @@ export const DownloadChoiceModal: React.FC<DownloadChoiceModalProps> = ({ target
               )}
             </div>
             <div className="min-w-0 flex-1">
-              <p className="text-sm font-bold text-white">Save Locally (Offline)</p>
-              <p className="text-xs text-white/60">
-                Saves to device & in-app offline storage. Plays with zero internet.
-              </p>
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-sm font-bold text-white">Save Locally (Offline)</p>
+                {progress?.mode === 'local' && (
+                  <span className="text-xs font-bold text-emerald-300 tabular-nums">
+                    {progress.pct}%
+                  </span>
+                )}
+              </div>
+              {progress?.mode === 'local' ? (
+                <div className="mt-1.5 space-y-1">
+                  <div className="h-1.5 w-full rounded-full bg-white/10 overflow-hidden">
+                    <div
+                      className="h-full rounded-full bg-emerald-400 transition-all duration-200"
+                      style={{ width: `${progress.pct}%` }}
+                    />
+                  </div>
+                  <p className="text-[11px] text-emerald-200/80 truncate">{progress.label}</p>
+                </div>
+              ) : (
+                <p className="text-xs text-white/60">
+                  Saves to device & in-app offline storage. Plays with zero internet.
+                </p>
+              )}
             </div>
           </button>
 
@@ -166,10 +194,29 @@ export const DownloadChoiceModal: React.FC<DownloadChoiceModalProps> = ({ target
               )}
             </div>
             <div className="min-w-0 flex-1">
-              <p className="text-sm font-bold text-white">Save to Cloud</p>
-              <p className="text-xs text-white/60">
-                Saves to your Cloud account &amp; Library → Downloads across devices.
-              </p>
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-sm font-bold text-white">Save to Cloud</p>
+                {progress?.mode === 'cloud' && (
+                  <span className="text-xs font-bold text-sky-300 tabular-nums">
+                    {progress.pct}%
+                  </span>
+                )}
+              </div>
+              {progress?.mode === 'cloud' ? (
+                <div className="mt-1.5 space-y-1">
+                  <div className="h-1.5 w-full rounded-full bg-white/10 overflow-hidden">
+                    <div
+                      className="h-full rounded-full bg-sky-400 transition-all duration-200"
+                      style={{ width: `${progress.pct}%` }}
+                    />
+                  </div>
+                  <p className="text-[11px] text-sky-200/80 truncate">{progress.label}</p>
+                </div>
+              ) : (
+                <p className="text-xs text-white/60">
+                  Saves to your Cloud account &amp; Library → Downloads across devices.
+                </p>
+              )}
             </div>
           </button>
         </div>
