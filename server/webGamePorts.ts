@@ -396,9 +396,7 @@ export async function resolveItchEmbed(
 
 const PLAYHOP_PAGES = [
   { url: 'https://playhop.com/', defaultGenre: 'Arcade' },
-  { url: 'https://playhop.com/tag/action', defaultGenre: 'Action' },
-  { url: 'https://playhop.com/tag/racing', defaultGenre: 'Racing' },
-  { url: 'https://playhop.com/tag/puzzle', defaultGenre: 'Puzzle' },
+  { url: 'https://playhop.com/app/466242', defaultGenre: 'Action' },
 ];
 const PLAYHOP_RESOLVE_TTL_MS = 30 * 60 * 1000;
 const PLAYHOP_CATALOG_TTL_MS = 60 * 60 * 1000;
@@ -460,7 +458,7 @@ function fetchPlayhopLargeHeaders(rawUrl: string, redirectsLeft = 3): Promise<st
       },
     );
     req.on('error', reject);
-    req.setTimeout(15000, () => req.destroy(new Error('Playhop request timeout')));
+    req.setTimeout(20000, () => req.destroy(new Error('Playhop request timeout')));
     req.end();
   });
 }
@@ -491,48 +489,51 @@ export async function getPlayhopCatalog(): Promise<GameCatalogItem[]> {
     return playhopCatalogCache.items;
   }
 
-  const settled = await Promise.allSettled(
-    PLAYHOP_PAGES.map(async (page) => ({
-      defaultGenre: page.defaultGenre,
-      html: await fetchPlayhopLargeHeaders(page.url),
-    })),
-  );
-
   const items: GameCatalogItem[] = [];
   const seen = new Set<string>();
   const entryRe =
     /"categoryIDs":\[([^\]]*)\],"title":"((?:\\.|[^"\\])+)","appSlug":"([^"]+)","appID":(\d+),[\s\S]{0,900}?"cover":\{"prefix-url":"(https:\/\/static\.playhop\.com\/images\/[^"]+)"/g;
 
-  for (const res of settled) {
-    if (res.status !== 'fulfilled') continue;
-    const { html, defaultGenre } = res.value;
-    let m: RegExpExecArray | null;
-    while ((m = entryRe.exec(html)) !== null) {
-      const catIds = m[1];
-      const title = decodeJsonStringLiteral(m[2]).trim();
-      const appId = m[4];
-      const coverPrefix = m[5];
-      if (!title || !appId || !coverPrefix) continue;
+  for (const page of PLAYHOP_PAGES) {
+    try {
+      const html = await fetchPlayhopLargeHeaders(page.url);
+      let matchedOnPage = 0;
+      let m: RegExpExecArray | null;
+      entryRe.lastIndex = 0;
+      while ((m = entryRe.exec(html)) !== null) {
+        const catIds = m[1];
+        const title = decodeJsonStringLiteral(m[2]).trim();
+        const appId = m[4];
+        const coverPrefix = m[5];
+        if (!title || !appId || !coverPrefix) continue;
 
-      const id = `ph-${appId}`;
-      if (seen.has(id)) continue;
-      seen.add(id);
+        const id = `ph-${appId}`;
+        if (seen.has(id)) continue;
+        seen.add(id);
+        matchedOnPage++;
 
-      const pageUrl = `https://playhop.com/app/${appId}`;
-      const thumbnail = `${coverPrefix.replace(/\/+$/, '')}/pjpg464x261`;
-      const genre = mapPlayhopCategory(catIds, defaultGenre);
+        const pageUrl = `https://playhop.com/app/${appId}`;
+        const thumbnail = `${coverPrefix.replace(/\/+$/, '')}/pjpg464x261`;
+        const genre = mapPlayhopCategory(catIds, page.defaultGenre);
 
-      items.push({
-        id,
-        title,
-        genre,
-        platform: 'Playhop HTML5',
-        thumbnail,
-        description: `Play ${title} in your browser.`,
-        playMode: 'embed',
-        externalUrl: pageUrl,
-        developer: 'Playhop',
-      });
+        items.push({
+          id,
+          title,
+          genre,
+          platform: 'Playhop HTML5',
+          thumbnail,
+          description: `Play ${title} in your browser.`,
+          playMode: 'embed',
+          externalUrl: pageUrl,
+          developer: 'Playhop',
+        });
+      }
+      if (matchedOnPage === 0) {
+        console.warn(`[playhop] 0 matches on ${page.url} (html len=${html.length})`);
+      }
+      if (items.length >= 20) break;
+    } catch (err) {
+      console.warn(`[playhop] fetch failed for ${page.url}:`, err instanceof Error ? err.message : err);
     }
   }
 
