@@ -43,7 +43,7 @@ import {
 } from './artwork.js';
 import { resolveQuenqEmbed } from './quenq.js';
 import { getCombinedGamesCatalog, resolveFoundPlayEmbed } from './gamesProviders.js';
-import { getEasyGamesCatalog, getPlayhopCatalog, getViverseCatalog, resolveItchEmbed, resolvePlayhopEmbed } from './webGamePorts.js';
+import { getCoolGamesFreeCatalog, getEasyGamesCatalog, getPlayhopCatalog, getViverseCatalog, resolveItchEmbed, resolvePlayhopEmbed } from './webGamePorts.js';
 import { getDownloadableGameDetail, getDownloadableGamesCatalog } from './gameDownloads.js';
 import {
   downloadTorrentFile,
@@ -2571,6 +2571,7 @@ const GAME_SOURCE_PREFIXES: Record<string, string> = {
   playhop: 'ph-',
   viverse: 'vv-',
   easygames: 'eg-',
+  coolgamesfree: 'cgf-',
 };
 
 function toSafeHttpUrl(raw: unknown): string {
@@ -2603,6 +2604,8 @@ app.get('/api/games/catalog', async (req, res) => {
           items = await getViverseCatalog();
         } else if (source === 'easygames' && items.length === 0) {
           items = await getEasyGamesCatalog();
+        } else if (source === 'coolgamesfree' && items.length === 0) {
+          items = await getCoolGamesFreeCatalog();
         }
       }
 
@@ -2774,7 +2777,7 @@ app.get('/api/games/resolve', async (req, res) => {
       resolved = await resolveItchEmbed(id);
     } else if (/^quenq-/i.test(id)) {
       resolved = await resolveQuenqEmbed(id);
-    } else if (/^(?:cg|pitb|gm|wr|gp|cz|sp|vv|eg)-/i.test(id)) {
+    } else if (/^(?:cg|pitb|gm|wr|gp|cz|sp|vv|eg|cgf)-/i.test(id)) {
       const catalog = await getCombinedGamesCatalog();
       const match = catalog.find((item) => item.id.toLowerCase() === id.toLowerCase());
       if (match?.embedUrl) {

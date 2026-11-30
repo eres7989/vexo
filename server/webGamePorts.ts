@@ -752,3 +752,112 @@ export async function getEasyGamesCatalog(): Promise<GameCatalogItem[]> {
     return [];
   }
 }
+
+// ============================================================================
+// 9. CoolGamesFree (https://coolgamesfree.org/) — HTML5 & IO Games (.embed)
+// ============================================================================
+
+const COOLGAMESFREE_URL = 'https://coolgamesfree.org/';
+const COOLGAMESFREE_CATALOG_TTL_MS = 60 * 60 * 1000;
+let coolGamesFreeCache: { items: GameCatalogItem[]; expiresAt: number } | null = null;
+
+export async function getCoolGamesFreeCatalog(): Promise<GameCatalogItem[]> {
+  if (coolGamesFreeCache && coolGamesFreeCache.expiresAt > Date.now()) {
+    return coolGamesFreeCache.items;
+  }
+
+  try {
+    const res = await fetch(COOLGAMESFREE_URL, {
+      headers: {
+        'User-Agent': UA,
+        Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+        'Accept-Language': 'en-US,en;q=0.9',
+      },
+      signal: AbortSignal.timeout(15000),
+    });
+    if (!res.ok) {
+      await res.body?.cancel().catch(() => {});
+      console.warn(`[coolgamesfree] HTTP ${res.status}`);
+      return [];
+    }
+    const html = await res.text();
+    const $ = load(html);
+    const items: GameCatalogItem[] = [];
+    const seen = new Set<string>();
+
+    $('a[href]').each((_i, el) => {
+      if (items.length >= 120) return;
+      const href = ($(el).attr('href') || '').trim();
+      if (
+        !href.startsWith('/') ||
+        href.length < 3 ||
+        /^\/(recent|new|hot|trending|games|about|contact|privacy|terms|search|category|tag)\b/i.test(href)
+      ) {
+        return;
+      }
+
+      const img = $(el).find('img').first();
+      const dataSrc = img.attr('data-src') || img.attr('data-original') || '';
+      const rawSrc = dataSrc || img.attr('src') || '';
+      if (!rawSrc || /pixel\.png|\.svg$|logo|favicon/i.test(rawSrc)) return;
+
+      const thumbnail = toAbsHttps(rawSrc, COOLGAMESFREE_URL);
+      if (!thumbnail) return;
+
+      const rawTitle = (
+        img.attr('title') ||
+        img.attr('alt') ||
+        $(el).text()
+      )
+        .replace(/\s+/g, ' ')
+        .trim();
+      const title = rawTitle.replace(/\s+image$/i, '').trim();
+      if (!title || title.length < 2) return;
+
+      const slug = slugify(href.replace(/^\/+|\/+$/g, ''));
+      const id = `cgf-${slug}`;
+      if (seen.has(id)) return;
+      seen.add(id);
+
+      const cleanPath = href.replace(/\/+$/, '');
+      const externalUrl = toAbsHttps(cleanPath, COOLGAMESFREE_URL);
+      const embedUrl = toAbsHttps(`${cleanPath}.embed`, COOLGAMESFREE_URL);
+      if (!embedUrl || !externalUrl) return;
+
+      const genre = /race|racing|drift|drive|car|moto|traffic/i.test(title)
+        ? 'Racing'
+        : /shoot|gun|gta|combat|war|sniper|zombie|\.io/i.test(title)
+        ? 'Action'
+        : /puzzle|block|chess|sudoku|2048|word|solitaire/i.test(title)
+        ? 'Puzzle'
+        : /soccer|football|basket|golf|tennis|pool|sport/i.test(title)
+        ? 'Sports'
+        : /adventure|escape|craft|parkour|horror/i.test(title)
+        ? 'Adventure'
+        : 'Arcade';
+
+      items.push({
+        id,
+        title,
+        genre,
+        platform: 'CoolGamesFree HTML5',
+        thumbnail,
+        description: `Play ${title} directly in your browser.`,
+        playMode: 'embed',
+        embedUrl,
+        externalUrl,
+        developer: 'CoolGamesFree',
+      });
+    });
+
+    if (items.length > 0) {
+      coolGamesFreeCache = { items, expiresAt: Date.now() + COOLGAMESFREE_CATALOG_TTL_MS };
+    } else {
+      console.warn(`[coolgamesfree] 0 matches in html (len=${html.length})`);
+    }
+    return items;
+  } catch (err) {
+    console.warn('[coolgamesfree] fetch failed:', err instanceof Error ? err.message : err);
+    return [];
+  }
+}

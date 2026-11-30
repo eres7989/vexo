@@ -2,6 +2,7 @@ import { load } from 'cheerio';
 import { assertSafePublicUrl, fetchWithSafeRedirects } from './netGuard.js';
 import { getQuenqCatalog, type QuenqGameItem } from './quenq.js';
 import {
+  getCoolGamesFreeCatalog,
   getCybersZoneCatalog,
   getEasyGamesCatalog,
   getGamePortsCatalog,
@@ -1013,7 +1014,7 @@ let combinedCache: { items: GameCatalogItem[]; expiresAt: number } | null = null
 let combinedInFlight: Promise<GameCatalogItem[]> | null = null;
 
 async function buildCombinedGamesCatalog(): Promise<GameCatalogItem[]> {
-  const [gmRes, fpRes, cgRes, wrRes, gpRes, czRes, spRes, itchRes, phRes, vvRes, egRes] = await Promise.allSettled([
+  const [gmRes, fpRes, cgRes, wrRes, gpRes, czRes, spRes, itchRes, phRes, vvRes, egRes, cgfRes] = await Promise.allSettled([
     getGameMonetizeCatalog(),
     getFoundPlayCatalog(),
     getCrazyGamesSplit(),
@@ -1025,6 +1026,7 @@ async function buildCombinedGamesCatalog(): Promise<GameCatalogItem[]> {
     getPlayhopCatalog(),
     getViverseCatalog(),
     getEasyGamesCatalog(),
+    getCoolGamesFreeCatalog(),
   ]);
 
   const gmItems = gmRes.status === 'fulfilled' ? gmRes.value : [];
@@ -1037,6 +1039,7 @@ async function buildCombinedGamesCatalog(): Promise<GameCatalogItem[]> {
   const phItems = phRes.status === 'fulfilled' ? phRes.value : [];
   const vvItems = vvRes.status === 'fulfilled' ? vvRes.value : [];
   const egItems = egRes.status === 'fulfilled' ? egRes.value : [];
+  const cgfItems = cgfRes.status === 'fulfilled' ? cgfRes.value : [];
   const cgSplit =
     cgRes.status === 'fulfilled' ? cgRes.value : { featured: [], remaining: [] };
 
@@ -1050,6 +1053,7 @@ async function buildCombinedGamesCatalog(): Promise<GameCatalogItem[]> {
     ...phItems,
     ...vvItems,
     ...egItems,
+    ...cgfItems,
     ...itchItems,
     ...gmItems,
     ...verifiedCgFeatured,
