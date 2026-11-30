@@ -329,6 +329,7 @@ export async function getToonPlayServers(episodeId: string): Promise<ToonPlaySer
 
     const addServer = (serverName: string, iframe: string, type: 'sub' | 'dub' = 'dub') => {
       if (!iframe || !/^https:\/\//i.test(iframe) || seenUrls.has(iframe)) return;
+      if (/pixdrive\.cfd/i.test(iframe)) return;
       seenUrls.add(iframe);
       servers.push({ serverName, iframe, type });
     };

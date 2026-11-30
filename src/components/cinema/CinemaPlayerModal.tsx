@@ -535,6 +535,10 @@ export const CinemaPlayerModal: React.FC = () => {
           setAnimeServers(list);
           setAnimeServerIndex(0);
 
+          if (activeCinema.source === 'toonplay') {
+            return;
+          }
+
           // Try resolving direct HLS + VTT subtitles through same-IP backend proxy first (zero iframe/sandbox issues)
           for (let i = 0; i < list.length; i++) {
             const srv = list[i];
@@ -849,19 +853,22 @@ export const CinemaPlayerModal: React.FC = () => {
   // Active anime server with clean proxy (cross-origin loopback isolation or opaque sandbox) and timestamp resume
   const activeAnimeServer = animeServers[animeServerIndex % (animeServers.length || 1)];
   const rawAnimeIframe = activeAnimeServer?.iframe || (animeServers[0]?.iframe ?? '');
+  const isDirectThirdPartyAnimeEmbed = activeCinema.source === 'toonplay';
   const cleanPlayerPath = rawAnimeIframe
     ? `/api/anime/clean-player?url=${encodeURIComponent(rawAnimeIframe)}${latchedResumeSec > 10 ? `&t=${latchedResumeSec}` : ''}`
     : '';
   const isLoopbackSwap =
     typeof window !== 'undefined' &&
     (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
-  const animeCleanIframeUrl = cleanPlayerPath
-    ? isLoopbackSwap
-      ? `${window.location.protocol}//${window.location.hostname === 'localhost' ? '127.0.0.1' : 'localhost'}${
-          window.location.port ? `:${window.location.port}` : ''
-        }${cleanPlayerPath}`
-      : cleanPlayerPath
-    : '';
+  const animeCleanIframeUrl = isDirectThirdPartyAnimeEmbed
+    ? rawAnimeIframe
+    : cleanPlayerPath
+      ? isLoopbackSwap
+        ? `${window.location.protocol}//${window.location.hostname === 'localhost' ? '127.0.0.1' : 'localhost'}${
+            window.location.port ? `:${window.location.port}` : ''
+          }${cleanPlayerPath}`
+        : cleanPlayerPath
+      : '';
 
   const currentAnimeKey =
     activeCinema.kind === 'anime' ? `${activeCinema.id}:${activeEpisodeNumber}:${audioTrackType}` : '';
@@ -869,7 +876,8 @@ export const CinemaPlayerModal: React.FC = () => {
     activeCinema.kind === 'anime' &&
     (resolving ||
       animeResolvedKey !== currentAnimeKey ||
-      (activeCinema.source === 'zanix' && episodesLoadedForId !== activeCinema.id));
+      ((activeCinema.source === 'zanix' || activeCinema.source === 'toonplay') &&
+        episodesLoadedForId !== activeCinema.id));
   const allowStreamEmbedFallback =
     Boolean(streamEmbedUrl) &&
     (activeCinema.kind !== 'anime' || (!isAnimeResolving && !animeCleanIframeUrl && animeServers.length === 0));
@@ -1037,11 +1045,22 @@ export const CinemaPlayerModal: React.FC = () => {
                     key={`${animeCleanIframeUrl}-${animeServerIndex}-${latchedResumeSec}`}
                     title={`${activeCinema.title} Ep ${activeEpisodeNumber}`}
                     src={animeCleanIframeUrl}
-                    sandbox={
-                      isLoopbackSwap
-                        ? 'allow-scripts allow-same-origin allow-forms allow-presentation'
-                        : 'allow-scripts allow-forms allow-presentation'
-                    }
+                    onLoad={() => {
+                      iframeLoadedRef.current = true;
+                      if (loadTimeoutRef.current) {
+                        clearTimeout(loadTimeoutRef.current);
+                        loadTimeoutRef.current = null;
+                      }
+                      hasStartedPlayingRef.current = true;
+                      setIsBuffering(false);
+                    }}
+                    {...(!isDirectThirdPartyAnimeEmbed
+                      ? {
+                          sandbox: isLoopbackSwap
+                            ? 'allow-scripts allow-same-origin allow-forms allow-presentation'
+                            : 'allow-scripts allow-forms allow-presentation',
+                        }
+                      : {})}
                     referrerPolicy="no-referrer"
                     allow="autoplay *; encrypted-media *; fullscreen *; picture-in-picture *"
                     allowFullScreen
@@ -1189,6 +1208,24 @@ export const CinemaPlayerModal: React.FC = () => {
                       <span className="text-[10px] text-white/60 liquid-pill px-2 py-0.5">
                         Backup #{(usingAnimeMovieFallback ? movieServerIndex : animeServerIndex) + 1}
                       </span>
+                    )}
+                    {activeCinema.source === 'toonplay' && animeServers.length > 1 && (
+                      <div className="flex flex-wrap items-center gap-1">
+                        {animeServers.map((srv, idx) => (
+                          <button
+                            key={`${srv.serverName}-${idx}`}
+                            type="button"
+                            onClick={() => setAnimeServerIndex(idx)}
+                            className={`px-2.5 py-0.5 rounded-full text-[10px] font-semibold cursor-pointer transition ${
+                              animeServerIndex === idx
+                                ? 'bg-white text-black'
+                                : 'bg-white/10 text-white/75 hover:bg-white/20 hover:text-white'
+                            }`}
+                          >
+                            {srv.serverName}
+                          </button>
+                        ))}
+                      </div>
                     )}
                   </div>
 
