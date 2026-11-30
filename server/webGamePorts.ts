@@ -598,7 +598,20 @@ export async function getViverseCatalog(): Promise<GameCatalogItem[]> {
   }
 
   try {
-    const html = await fetchHtml(VIVERSE_GAME_GENRE_URL);
+    const res = await fetch(VIVERSE_GAME_GENRE_URL, {
+      headers: {
+        'User-Agent': UA,
+        Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+        'Accept-Language': 'en-US,en;q=0.9',
+      },
+      signal: AbortSignal.timeout(15000),
+    });
+    if (!res.ok) {
+      await res.body?.cancel().catch(() => {});
+      console.warn(`[viverse] HTTP ${res.status}`);
+      return [];
+    }
+    const html = await res.text();
     const normalized = html.replace(/\\"/g, '"');
     const re =
       /"id":"([0-9a-f-]{36})","title":"((?:[^"\\]|\\.)+)","description":"[^"]*","description_plaintext":"((?:[^"\\]|\\.)*)","hub_sid":"([a-zA-Z0-9_-]+)"[\s\S]{0,600}?"image":"(https:\/\/world-assets\.viverse\.com\/assets\/[0-9a-f-]+)"[\s\S]{0,400}?"hubs_url":"(https:\/\/create\.viverse\.com\/[a-zA-Z0-9_-]+)"/g;
@@ -643,9 +656,12 @@ export async function getViverseCatalog(): Promise<GameCatalogItem[]> {
 
     if (items.length > 0) {
       viverseCatalogCache = { items, expiresAt: Date.now() + VIVERSE_CATALOG_TTL_MS };
+    } else {
+      console.warn(`[viverse] 0 matches in html (len=${html.length})`);
     }
     return items;
-  } catch {
+  } catch (err) {
+    console.warn('[viverse] fetch failed:', err instanceof Error ? err.message : err);
     return [];
   }
 }
