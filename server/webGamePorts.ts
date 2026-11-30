@@ -1,3 +1,4 @@
+import https from 'node:https';
 import { load } from 'cheerio';
 import { fetchWithSafeRedirects } from './netGuard.js';
 import type { GameCatalogItem } from './gamesProviders.js';
@@ -386,5 +387,193 @@ export async function resolveItchEmbed(
     return { embedUrl, externalUrl: pageUrl };
   } catch {
     return { embedUrl: pageUrl, externalUrl: pageUrl };
+  }
+}
+
+// ============================================================================
+// 6. Playhop (https://playhop.com/) — HTML5 & 3D Browser Games (S3 CDN Embed)
+// ============================================================================
+
+const PLAYHOP_PAGES = [
+  { url: 'https://playhop.com/', defaultGenre: 'Arcade' },
+  { url: 'https://playhop.com/tag/action', defaultGenre: 'Action' },
+  { url: 'https://playhop.com/tag/racing', defaultGenre: 'Racing' },
+  { url: 'https://playhop.com/tag/puzzle', defaultGenre: 'Puzzle' },
+];
+const PLAYHOP_RESOLVE_TTL_MS = 30 * 60 * 1000;
+const PLAYHOP_CATALOG_TTL_MS = 60 * 60 * 1000;
+const playhopResolvedCache = new Map<
+  string,
+  { embedUrl: string; externalUrl: string; expiresAt: number }
+>();
+let playhopCatalogCache: { items: GameCatalogItem[]; expiresAt: number } | null = null;
+
+function isPlayhopHost(hostname: string): boolean {
+  const host = hostname.toLowerCase();
+  return host === 'playhop.com' || host.endsWith('.playhop.com');
+}
+
+function fetchPlayhopLargeHeaders(rawUrl: string, redirectsLeft = 3): Promise<string> {
+  return new Promise((resolve, reject) => {
+    let parsed: URL;
+    try {
+      parsed = new URL(rawUrl);
+    } catch {
+      reject(new Error('Invalid Playhop URL'));
+      return;
+    }
+    if (parsed.protocol !== 'https:' || !isPlayhopHost(parsed.hostname)) {
+      reject(new Error(`Disallowed Playhop host: ${parsed.hostname}`));
+      return;
+    }
+
+    const req = https.request(
+      parsed,
+      {
+        maxHeaderSize: 65536,
+        headers: {
+          'User-Agent': UA,
+          Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+          'Accept-Language': 'en-US,en;q=0.9',
+        },
+      },
+      (res) => {
+        const status = res.statusCode ?? 0;
+        const loc = res.headers.location;
+        if (status >= 300 && status < 400 && loc && redirectsLeft > 0) {
+          res.resume();
+          const nextUrl = new URL(loc, parsed).toString();
+          fetchPlayhopLargeHeaders(nextUrl, redirectsLeft - 1).then(resolve, reject);
+          return;
+        }
+        if (status < 200 || status >= 300) {
+          res.resume();
+          reject(new Error(`Playhop HTTP ${status}`));
+          return;
+        }
+        let body = '';
+        res.setEncoding('utf8');
+        res.on('data', (chunk) => {
+          if (body.length < 4 * 1024 * 1024) body += chunk;
+        });
+        res.on('end', () => resolve(body));
+      },
+    );
+    req.on('error', reject);
+    req.setTimeout(FETCH_TIMEOUT_MS, () => req.destroy(new Error('Playhop request timeout')));
+    req.end();
+  });
+}
+
+function mapPlayhopCategory(catIdsRaw: string, fallback: string): string {
+  const ids = catIdsRaw
+    .split(',')
+    .map((s) => Number(s.trim()))
+    .filter((n) => Number.isFinite(n));
+  if (ids.includes(8) || ids.includes(1)) return 'Action';
+  if (ids.includes(12)) return 'Puzzle';
+  if (ids.includes(16) || ids.includes(17)) return 'Sports';
+  if (ids.includes(5)) return 'Adventure';
+  if (ids.includes(3)) return 'Arcade';
+  return fallback;
+}
+
+function decodeJsonStringLiteral(raw: string): string {
+  try {
+    return JSON.parse(`"${raw}"`);
+  } catch {
+    return raw;
+  }
+}
+
+export async function getPlayhopCatalog(): Promise<GameCatalogItem[]> {
+  if (playhopCatalogCache && playhopCatalogCache.expiresAt > Date.now()) {
+    return playhopCatalogCache.items;
+  }
+
+  const settled = await Promise.allSettled(
+    PLAYHOP_PAGES.map(async (page) => ({
+      defaultGenre: page.defaultGenre,
+      html: await fetchPlayhopLargeHeaders(page.url),
+    })),
+  );
+
+  const items: GameCatalogItem[] = [];
+  const seen = new Set<string>();
+  const entryRe =
+    /"developer":\{"name":"((?:\\.|[^"\\])*)","transliteratedName":"[^"]*","id":\d+\},"categoryIDs":\[([^\]]*)\],"title":"((?:\\.|[^"\\])+)","appSlug":"([^"]+)","appID":(\d+),[\s\S]{0,600}?"cover":\{"prefix-url":"(https:\/\/static\.playhop\.com\/images\/[^"]+)"/g;
+
+  for (const res of settled) {
+    if (res.status !== 'fulfilled') continue;
+    const { html, defaultGenre } = res.value;
+    let m: RegExpExecArray | null;
+    while ((m = entryRe.exec(html)) !== null) {
+      const developer = decodeJsonStringLiteral(m[1]).trim() || 'Playhop';
+      const catIds = m[2];
+      const title = decodeJsonStringLiteral(m[3]).trim();
+      const appId = m[5];
+      const coverPrefix = m[6];
+      if (!title || !appId || !coverPrefix) continue;
+
+      const id = `ph-${appId}`;
+      if (seen.has(id)) continue;
+      seen.add(id);
+
+      const pageUrl = `https://playhop.com/app/${appId}`;
+      const thumbnail = `${coverPrefix.replace(/\/+$/, '')}/pjpg464x261`;
+      const genre = mapPlayhopCategory(catIds, defaultGenre);
+
+      items.push({
+        id,
+        title,
+        genre,
+        platform: 'Playhop HTML5',
+        thumbnail,
+        description: `Play ${title} by ${developer} in your browser.`,
+        playMode: 'embed',
+        externalUrl: pageUrl,
+        developer,
+      });
+    }
+  }
+
+  if (items.length > 0) {
+    playhopCatalogCache = { items, expiresAt: Date.now() + PLAYHOP_CATALOG_TTL_MS };
+  }
+  return items;
+}
+
+export async function resolvePlayhopEmbed(
+  id: string,
+): Promise<{ embedUrl: string; externalUrl?: string } | null> {
+  const m = /^ph-(\d+)$/i.exec(id.trim());
+  if (!m) return null;
+  const appId = m[1];
+  const key = `ph-${appId}`;
+
+  const cached = playhopResolvedCache.get(key);
+  if (cached && cached.expiresAt > Date.now()) {
+    return { embedUrl: cached.embedUrl, externalUrl: cached.externalUrl };
+  }
+
+  const pageUrl = `https://playhop.com/app/${appId}`;
+  try {
+    const html = await fetchPlayhopLargeHeaders(pageUrl);
+    const s3Re = new RegExp(
+      `https:\\/\\/app-${appId}\\.games\\.s3\\.yandex\\.net\\/${appId}\\/[a-z0-9]+\\/index\\.html[^"'\\s<]*`,
+      'i',
+    );
+    const match = s3Re.exec(html);
+    if (!match) return null;
+
+    const embedUrl = match[0].replace(/&amp;/g, '&').replace(/&quot;.*$/, '');
+    playhopResolvedCache.set(key, {
+      embedUrl,
+      externalUrl: pageUrl,
+      expiresAt: Date.now() + PLAYHOP_RESOLVE_TTL_MS,
+    });
+    return { embedUrl, externalUrl: pageUrl };
+  } catch {
+    return null;
   }
 }

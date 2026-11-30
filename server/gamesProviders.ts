@@ -5,6 +5,7 @@ import {
   getCybersZoneCatalog,
   getGamePortsCatalog,
   getItchWebCatalog,
+  getPlayhopCatalog,
   getSpawndCatalog,
   getWasmRipCatalog,
 } from './webGamePorts.js';
@@ -1010,7 +1011,7 @@ let combinedCache: { items: GameCatalogItem[]; expiresAt: number } | null = null
 let combinedInFlight: Promise<GameCatalogItem[]> | null = null;
 
 async function buildCombinedGamesCatalog(): Promise<GameCatalogItem[]> {
-  const [gmRes, fpRes, cgRes, wrRes, gpRes, czRes, spRes, itchRes] = await Promise.allSettled([
+  const [gmRes, fpRes, cgRes, wrRes, gpRes, czRes, spRes, itchRes, phRes] = await Promise.allSettled([
     getGameMonetizeCatalog(),
     getFoundPlayCatalog(),
     getCrazyGamesSplit(),
@@ -1019,6 +1020,7 @@ async function buildCombinedGamesCatalog(): Promise<GameCatalogItem[]> {
     getCybersZoneCatalog(),
     getSpawndCatalog(),
     getItchWebCatalog(),
+    getPlayhopCatalog(),
   ]);
 
   const gmItems = gmRes.status === 'fulfilled' ? gmRes.value : [];
@@ -1028,6 +1030,7 @@ async function buildCombinedGamesCatalog(): Promise<GameCatalogItem[]> {
   const czItems = czRes.status === 'fulfilled' ? czRes.value : [];
   const spItems = spRes.status === 'fulfilled' ? spRes.value : [];
   const itchItems = itchRes.status === 'fulfilled' ? itchRes.value : [];
+  const phItems = phRes.status === 'fulfilled' ? phRes.value : [];
   const cgSplit =
     cgRes.status === 'fulfilled' ? cgRes.value : { featured: [], remaining: [] };
 
@@ -1038,6 +1041,7 @@ async function buildCombinedGamesCatalog(): Promise<GameCatalogItem[]> {
     ...gpItems,
     ...czItems,
     ...spItems,
+    ...phItems,
     ...itchItems,
     ...gmItems,
     ...verifiedCgFeatured,

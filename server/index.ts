@@ -41,7 +41,7 @@ import {
 } from './artwork.js';
 import { resolveQuenqEmbed } from './quenq.js';
 import { getCombinedGamesCatalog, resolveFoundPlayEmbed } from './gamesProviders.js';
-import { resolveItchEmbed } from './webGamePorts.js';
+import { resolveItchEmbed, resolvePlayhopEmbed } from './webGamePorts.js';
 import { getDownloadableGameDetail, getDownloadableGamesCatalog } from './gameDownloads.js';
 import {
   downloadTorrentFile,
@@ -2566,6 +2566,7 @@ const GAME_SOURCE_PREFIXES: Record<string, string> = {
   cyberszone: 'cz-',
   spawnd: 'sp-',
   itch: 'itch-',
+  playhop: 'ph-',
 };
 
 function toSafeHttpUrl(raw: unknown): string {
@@ -2756,6 +2757,8 @@ app.get('/api/games/resolve', async (req, res) => {
     let resolved: { embedUrl: string; externalUrl?: string } | null = null;
     if (/^fp-/i.test(id)) {
       resolved = await resolveFoundPlayEmbed(id);
+    } else if (/^ph-/i.test(id)) {
+      resolved = await resolvePlayhopEmbed(id);
     } else if (/^itch-/i.test(id)) {
       resolved = await resolveItchEmbed(id);
     } else if (/^quenq-/i.test(id)) {
