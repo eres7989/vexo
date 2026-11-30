@@ -2,9 +2,11 @@ import express from 'express';
 import cors from 'cors';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import http from 'node:http';
 import path from 'node:path';
 import os from 'node:os';
 import { gzipSync } from 'node:zlib';
+import { attachWatchPartyServer } from './watchParty.js';
 import {
   assertSafePublicUrl,
   fetchWithSafeRedirects,
@@ -3463,7 +3465,10 @@ app.use((err: unknown, _req: express.Request, res: express.Response, _next: expr
   });
 });
 
-app.listen(PORT, () => {
+const server = http.createServer(app);
+attachWatchPartyServer(server);
+
+server.listen(PORT, () => {
   console.log(`SQUARE companion server listening on http://localhost:${PORT}`);
   // Pre-warm primary catalog caches shortly after boot so first-visit users don't hit cold-start delays
   setTimeout(() => {

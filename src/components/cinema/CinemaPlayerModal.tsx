@@ -13,12 +13,15 @@ import {
   RotateCcw,
   RotateCw,
   Sparkles,
+  Users,
 } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
+import { useWatchPartyStore } from '../../store/useWatchPartyStore';
 import type { CinemaSeasonInfo } from '../../types/media';
 import { formatTime, srtToVtt } from '../../utils/lrcParser';
 import { AdaptiveBackdrop } from '../glass/LiquidGlassUI';
 import { CinemaDownloadPanel } from './CinemaDownloadPanel';
+import { WatchPartyFloatingReactions, WatchPartyPanel } from './WatchPartyPanel';
 
 interface AnimeServerOption {
   serverName: string;
@@ -148,6 +151,20 @@ export const CinemaPlayerModal: React.FC = () => {
   const loadTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const toastTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const createdVideoBlobUrlRef = useRef<string | null>(null);
+  const suppressRemoteSyncRef = useRef<boolean>(false);
+
+  const {
+    roomCode: partyRoomCode,
+    isHost: partyIsHost,
+    openControl: partyOpenControl,
+    members: partyMembers,
+    drawerOpen: partyDrawerOpen,
+    latestSync: partyLatestSync,
+    createParty,
+    setDrawerOpen: setPartyDrawerOpen,
+    sendSync: sendPartySync,
+    sendMediaChange: sendPartyMediaChange,
+  } = useWatchPartyStore();
 
   const toggleStageFullscreen = useCallback(() => {
     if (document.fullscreenElement) {
@@ -172,6 +189,52 @@ export const CinemaPlayerModal: React.FC = () => {
   useEffect(() => {
     setSubtitleBlobUrl('');
   }, [activeCinema?.id]);
+
+  // Apply incoming Watch Party playback sync to direct <video>
+  useEffect(() => {
+    if (!partyRoomCode || !partyLatestSync) return;
+    const v = videoRef.current;
+    if (!v) return;
+
+    suppressRemoteSyncRef.current = true;
+    const elapsedSec = partyLatestSync.isPlaying
+      ? Math.max(0, (Date.now() - partyLatestSync.updatedAt) / 1000)
+      : 0;
+    const targetTime = partyLatestSync.currentTime + elapsedSec;
+    if (Math.abs(v.currentTime - targetTime) > 2.0 && Number.isFinite(targetTime)) {
+      try {
+        v.currentTime = targetTime;
+      } catch {
+        // ignore seek before metadata
+      }
+    }
+    if (partyLatestSync.isPlaying && v.paused) {
+      void v.play().catch(() => {});
+    } else if (!partyLatestSync.isPlaying && !v.paused) {
+      v.pause();
+    }
+    const timer = window.setTimeout(() => {
+      suppressRemoteSyncRef.current = false;
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [partyRoomCode, partyLatestSync?.nonce]);
+
+  // Periodic Watch Party heartbeat from Host (or anyone if openControl)
+  useEffect(() => {
+    if (!partyRoomCode || (!partyIsHost && !partyOpenControl)) return;
+    const id = window.setInterval(() => {
+      const v = videoRef.current;
+      if (!v) return;
+      sendPartySync('heartbeat', v.currentTime || 0, !v.paused);
+    }, 3000);
+    return () => window.clearInterval(id);
+  }, [partyRoomCode, partyIsHost, partyOpenControl, sendPartySync]);
+
+  // Sync episode/movie changes to Watch Party when Host (or openControl) switches
+  useEffect(() => {
+    if (!activeCinema || !partyRoomCode || (!partyIsHost && !partyOpenControl)) return;
+    sendPartyMediaChange(activeCinema, activeSeasonNumber, activeEpisodeNumber);
+  }, [activeCinema?.id, activeSeasonNumber, activeEpisodeNumber, partyRoomCode, partyIsHost, partyOpenControl, sendPartyMediaChange]);
 
   // Revoke previous subtitle blob URL when replaced or unmounted
   useEffect(() => {
@@ -825,22 +888,52 @@ export const CinemaPlayerModal: React.FC = () => {
               : activeCinema.rating || 'Cinema'}
           </span>
 
-          <button
-            type="button"
-            onClick={() => void toggleFavorite(activeCinema, activeCinema.kind)}
-            aria-label="Favorite title"
-            className={`w-10 h-10 rounded-full liquid-pill flex items-center justify-center cursor-pointer ${
-              isFav ? 'text-rose-400' : ''
-            }`}
-          >
-            <Heart className={`w-4 h-4 ${isFav ? 'fill-current' : ''}`} />
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                if (partyRoomCode) {
+                  setPartyDrawerOpen(!partyDrawerOpen);
+                } else {
+                  createParty(
+                    activeCinema,
+                    effectiveSeason,
+                    activeEpisodeNumber,
+                    videoRef.current?.currentTime || 0,
+                    playing
+                  );
+                }
+              }}
+              aria-label="Watch Party"
+              className={`liquid-pill px-3 h-10 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition ${
+                partyRoomCode
+                  ? 'bg-emerald-400/20 text-emerald-300 border border-emerald-400/35'
+                  : 'text-white/90 hover:bg-white/20'
+              }`}
+            >
+              <Users className="w-4 h-4" />
+              <span className="hidden sm:inline">
+                {partyRoomCode ? `Party ${partyRoomCode} (${partyMembers.length})` : 'Watch Party'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => void toggleFavorite(activeCinema, activeCinema.kind)}
+              aria-label="Favorite title"
+              className={`w-10 h-10 rounded-full liquid-pill flex items-center justify-center cursor-pointer ${
+                isFav ? 'text-rose-400' : ''
+              }`}
+            >
+              <Heart className={`w-4 h-4 ${isFav ? 'fill-current' : ''}`} />
+            </button>
+          </div>
         </div>
 
-        {/* Theater Layout: 12-col split on lg+ when episodic, full-width theater stage otherwise */}
-        <div className={hasEpisodes ? 'grid grid-cols-1 lg:grid-cols-12 gap-6 items-start' : 'space-y-5'}>
+        {/* Theater Layout: 12-col split on lg+ when episodic or Watch Party drawer open */}
+        <div className={hasEpisodes || (partyRoomCode && partyDrawerOpen) ? 'grid grid-cols-1 lg:grid-cols-12 gap-6 items-start' : 'space-y-5'}>
           {/* Primary Video Stage + Controls + Synopsis */}
-          <div className={hasEpisodes ? 'lg:col-span-8 xl:col-span-9 space-y-5 min-w-0' : 'space-y-5'}>
+          <div className={hasEpisodes || (partyRoomCode && partyDrawerOpen) ? 'lg:col-span-8 xl:col-span-9 space-y-5 min-w-0' : 'space-y-5'}>
             {/* Liquid Glass Video Stage */}
             <div className="liquid-glass-strong rounded-[28px] overflow-hidden shadow-2xl relative">
               {/* Dynamic Failover Notification Toast */}
@@ -865,6 +958,7 @@ export const CinemaPlayerModal: React.FC = () => {
                 ref={stageRef}
                 className="relative w-full aspect-video max-h-[78dvh] fullscreen:max-h-none fullscreen:h-full fullscreen:w-full bg-black flex items-center justify-center"
               >
+                <WatchPartyFloatingReactions />
                 {showTrailer && activeCinema.trailerYoutubeId ? (
                   <iframe
                     title={`${activeCinema.title} Trailer`}
@@ -884,8 +978,23 @@ export const CinemaPlayerModal: React.FC = () => {
                       lastKnownPositionRef.current = t;
                     }}
                     onLoadedMetadata={(e) => setDur(e.currentTarget.duration)}
-                    onPlay={() => setPlaying(true)}
-                    onPause={() => setPlaying(false)}
+                    onPlay={(e) => {
+                      setPlaying(true);
+                      if (!suppressRemoteSyncRef.current && partyRoomCode && (partyIsHost || partyOpenControl)) {
+                        sendPartySync('play', e.currentTarget.currentTime || 0, true);
+                      }
+                    }}
+                    onPause={(e) => {
+                      setPlaying(false);
+                      if (!suppressRemoteSyncRef.current && partyRoomCode && (partyIsHost || partyOpenControl)) {
+                        sendPartySync('pause', e.currentTarget.currentTime || 0, false);
+                      }
+                    }}
+                    onSeeked={(e) => {
+                      if (!suppressRemoteSyncRef.current && partyRoomCode && (partyIsHost || partyOpenControl)) {
+                        sendPartySync('seek', e.currentTarget.currentTime || 0, !e.currentTarget.paused);
+                      }
+                    }}
                     onClick={toggleVideoPlay}
                     className="w-full h-full object-contain cursor-pointer"
                   >
@@ -1301,9 +1410,12 @@ export const CinemaPlayerModal: React.FC = () => {
             </div>
           </div>
 
-          {/* Episodic Sidebar Rail (lg:col-span-4 xl:col-span-3 scrollable Liquid Glass Episode Rail) */}
-          {hasEpisodes && (
-            <aside className="lg:col-span-4 xl:col-span-3 liquid-glass-strong rounded-[28px] p-4 space-y-3 lg:max-h-[calc(100dvh-120px)] lg:sticky lg:top-6 lg:overflow-y-auto no-scrollbar">
+          {/* Right Column: Watch Party Drawer + Episodic Sidebar Rail */}
+          {(hasEpisodes || (partyRoomCode && partyDrawerOpen)) && (
+            <div className="lg:col-span-4 xl:col-span-3 space-y-4 lg:sticky lg:top-6">
+              <WatchPartyPanel hasDirectVideo={Boolean(resolvedUrl)} />
+              {hasEpisodes && (
+                <aside className="liquid-glass-strong rounded-[28px] p-4 space-y-3 lg:max-h-[calc(100dvh-160px)] lg:overflow-y-auto no-scrollbar">
               <div className="flex items-center justify-between sticky top-0 z-10 pb-1">
                 <h2 className="text-base font-bold flex items-center gap-2">
                   <span>Episodes ({episodeList.length})</span>
@@ -1359,6 +1471,8 @@ export const CinemaPlayerModal: React.FC = () => {
                 })}
               </div>
             </aside>
+              )}
+            </div>
           )}
         </div>
       </div>

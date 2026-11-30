@@ -1,5 +1,7 @@
 import React, { useMemo } from 'react';
+import { Users } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
+import { useWatchPartyStore } from '../../store/useWatchPartyStore';
 import type { CinemaItem } from '../../types/media';
 import { WatchHeroBillboard } from './WatchHeroBillboard';
 import { WatchHubSkeleton } from './WatchHubSkeleton';
@@ -7,6 +9,7 @@ import { WatchMediaRail } from './WatchMediaRail';
 
 export const CinemaHubView: React.FC = () => {
   const { watchHub, watchHubLoading, movies, tvShows, openCinema, favoriteIds, toggleFavorite } = useAppStore();
+  const { roomCode, setJoinModalOpen, setDrawerOpen } = useWatchPartyStore();
 
   const handleToggleFavorite = (item: CinemaItem) => {
     void toggleFavorite(item, 'movie');
@@ -44,6 +47,20 @@ export const CinemaHubView: React.FC = () => {
 
   return (
     <div className="space-y-6 pb-8">
+      <div className="flex justify-end">
+        <button
+          type="button"
+          onClick={() => {
+            if (roomCode) setDrawerOpen(true);
+            else setJoinModalOpen(true);
+          }}
+          className="liquid-pill px-3.5 py-2 text-xs font-bold text-white flex items-center gap-1.5 hover:bg-white/20 transition cursor-pointer"
+        >
+          <Users className="w-3.5 h-3.5 text-emerald-300" />
+          <span>{roomCode ? `Watch Party: ${roomCode}` : 'Join Watch Party'}</span>
+        </button>
+      </div>
+
       <WatchHeroBillboard
         items={showcaseData.hero}
         favoriteIds={favoriteIds}

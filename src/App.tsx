@@ -1,8 +1,10 @@
 import React, { lazy, Suspense, useEffect } from 'react';
 import { useAppStore } from './store/useAppStore';
+import { useWatchPartyStore } from './store/useWatchPartyStore';
 import { AdaptiveBackdrop, finishClass } from './components/glass/LiquidGlassUI';
 import { AmbientEdgeGlow } from './components/glass/AmbientEdgeGlow';
 import { DownloadChoiceModal } from './components/common/DownloadChoiceModal';
+import { JoinWatchPartyModal } from './components/cinema/WatchPartyPanel';
 import { WelcomeAuthModal } from './components/auth/WelcomeAuthModal';
 import { FloatingDock } from './components/nav/FloatingDock';
 import { MusicHubView } from './components/music/MusicHubView';
@@ -35,6 +37,10 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     void loadInitialData();
+    const partyParam = new URLSearchParams(window.location.search).get('party');
+    if (partyParam) {
+      useWatchPartyStore.getState().joinParty(partyParam);
+    }
   }, [loadInitialData]);
 
   useEffect(() => {
@@ -104,6 +110,7 @@ export const App: React.FC = () => {
         <PlaylistModal />
       </Suspense>
       <DownloadChoiceModal target={downloadChoiceTarget} onClose={closeDownloadChoice} />
+      <JoinWatchPartyModal />
       <WelcomeAuthModal />
       <AmbientEdgeGlow />
     </div>
