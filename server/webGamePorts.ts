@@ -583,3 +583,69 @@ export async function resolvePlayhopEmbed(
     return null;
   }
 }
+
+// ============================================================================
+// 7. VIVERSE (https://www.viverse.com/genre/Game) — 3D / WebGL Browser Games
+// ============================================================================
+
+const VIVERSE_GAME_GENRE_URL = 'https://www.viverse.com/genre/Game';
+const VIVERSE_CATALOG_TTL_MS = 60 * 60 * 1000;
+let viverseCatalogCache: { items: GameCatalogItem[]; expiresAt: number } | null = null;
+
+export async function getViverseCatalog(): Promise<GameCatalogItem[]> {
+  if (viverseCatalogCache && viverseCatalogCache.expiresAt > Date.now()) {
+    return viverseCatalogCache.items;
+  }
+
+  try {
+    const html = await fetchHtml(VIVERSE_GAME_GENRE_URL);
+    const normalized = html.replace(/\\"/g, '"');
+    const re =
+      /"id":"([0-9a-f-]{36})","title":"((?:[^"\\]|\\.)+)","description":"[^"]*","description_plaintext":"((?:[^"\\]|\\.)*)","hub_sid":"([a-zA-Z0-9_-]+)"[\s\S]{0,600}?"image":"(https:\/\/world-assets\.viverse\.com\/assets\/[0-9a-f-]+)"[\s\S]{0,400}?"hubs_url":"(https:\/\/create\.viverse\.com\/[a-zA-Z0-9_-]+)"/g;
+
+    const items: GameCatalogItem[] = [];
+    const seen = new Set<string>();
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(normalized)) !== null) {
+      const uuid = m[1];
+      const title = decodeJsonStringLiteral(m[2]).trim();
+      const desc = decodeJsonStringLiteral(m[3]).trim();
+      const hubSid = m[4];
+      const imageBase = m[5];
+      const embedUrl = toAbsHttps(m[6], 'https://create.viverse.com/');
+      if (!title || !hubSid || !embedUrl) continue;
+
+      const id = `vv-${hubSid}`;
+      if (seen.has(id)) continue;
+      seen.add(id);
+
+      const genre = /vr|horror|escape/i.test(`${title} ${desc}`)
+        ? 'Adventure'
+        : /race|car|drive|drift/i.test(`${title} ${desc}`)
+        ? 'Racing'
+        : /shoot|fps|battle|war/i.test(`${title} ${desc}`)
+        ? 'Action'
+        : '3D / Indie';
+
+      items.push({
+        id,
+        title,
+        genre,
+        platform: 'VIVERSE WebGL',
+        thumbnail: `${imageBase}?imwidth=640`,
+        description: desc || `Play ${title} in 3D WebGL directly in your browser.`,
+        playMode: 'embed',
+        embedUrl,
+        externalUrl: `https://www.viverse.com/world/${uuid}`,
+        developer: 'VIVERSE',
+      });
+    }
+
+    if (items.length > 0) {
+      viverseCatalogCache = { items, expiresAt: Date.now() + VIVERSE_CATALOG_TTL_MS };
+    }
+    return items;
+  } catch {
+    return [];
+  }
+}
