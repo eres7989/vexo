@@ -37,6 +37,7 @@ import type {
   GameItem,
   GlassFinish,
   MediaKind,
+  MangaItem,
   SeekBarStyle,
   Track,
   UserPlaylist,
@@ -317,6 +318,7 @@ export const LibraryView: React.FC = () => {
     setPlayerOpen,
     openCinema,
     openGame,
+    openManga,
     toggleFavorite,
     selectUserPlaylist,
     openPlaylistModal,
@@ -383,7 +385,7 @@ export const LibraryView: React.FC = () => {
 
   const launchEntry = (
     kind: MediaKind,
-    item: Track | CinemaItem | GameItem | undefined,
+    item: Track | CinemaItem | GameItem | MangaItem | undefined,
     opts?: { seasonNumber?: number; episodeNumber?: number; musicQueue?: Track[] }
   ) => {
     if (!item) {
@@ -398,9 +400,40 @@ export const LibraryView: React.FC = () => {
       setPlayerOpen(true);
     } else if (kind === 'game') {
       openGame(item as GameItem);
+    } else if (item && 'chapters' in item) {
+      openManga(item as MangaItem);
     } else {
       openCinema(item as CinemaItem, opts?.episodeNumber, opts?.seasonNumber);
     }
+  };
+
+  const openCloudMangaEntry = async (entry: DownloadEntry) => {
+    const chapterId = entry.id.replace(/^manga-/i, '').replace(/-(?:cloud|offline)$/i, '');
+    if (entry.item && ('chapters' in entry.item || entry.id.startsWith('manga-'))) {
+      openManga(entry.item as MangaItem, chapterId || undefined);
+      return;
+    }
+    const baseTitle = entry.title.split(' — ')[0].trim();
+    if (baseTitle) {
+      try {
+        const res = await fetch(`/api/manga/catalog?q=${encodeURIComponent(baseTitle)}`);
+        if (res.ok) {
+          const data = (await res.json()) as { items?: MangaItem[] };
+          const items = data.items || [];
+          const match =
+            items.find((m) => m.title.trim().toLowerCase() === baseTitle.toLowerCase()) ||
+            items[0];
+          if (match) {
+            openManga(match, chapterId || undefined);
+            return;
+          }
+        }
+      } catch {
+        // fallback below
+      }
+    }
+    setNotice({ tone: 'info', message: `Opening Manga tab for "${baseTitle || entry.title}"...` });
+    setTab('manga');
   };
 
   const handleOpenPlaylist = (playlistId: string) => {
@@ -967,6 +1000,10 @@ export const LibraryView: React.FC = () => {
       <button
         type="button"
         onClick={async () => {
+          if (entry.id.startsWith('manga-')) {
+            void openCloudMangaEntry(entry);
+            return;
+          }
           if (entry.source === 'offline') {
             const blobUrl = await getOfflineBlobUrl(entry.id);
             if (blobUrl && entry.kind === 'music' && entry.item) {

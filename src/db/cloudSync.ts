@@ -9,6 +9,7 @@ import type {
   GameItem,
   GlassFinish,
   LyricStyle,
+  MangaItem,
   SeekBarStyle,
   Track,
   UserPlaylist,
@@ -53,7 +54,7 @@ function stripTransientTrackFields(track: Track): Track {
   };
 }
 
-function stripTransientItem<T extends Track | CinemaItem | GameItem>(item: T): T {
+function stripTransientItem<T extends Track | CinemaItem | GameItem | MangaItem>(item: T): T {
   const clone = { ...item } as Record<string, unknown>;
   for (const field of ['audioUrl', 'videoUrl', 'streamUrl', 'romUrl', 'cover', 'poster']) {
     const val = clone[field];

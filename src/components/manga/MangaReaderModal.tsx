@@ -904,6 +904,7 @@ export const MangaReaderModal: React.FC = () => {
                       filename: `${safeBase}.${ext}`,
                       downloadUrl: `/api/manga/download?chapterId=${encodeURIComponent(selectedChapterId)}&title=${encodeURIComponent(baseTitle)}`,
                       source: 'manga-reader',
+                      item: mangaDetail || activeManga || undefined,
                     });
                   }}
                   aria-label={paragraphs.length > 0 ? 'Download chapter as TXT' : 'Download chapter as CBZ'}

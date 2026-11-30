@@ -1,5 +1,5 @@
 import { db } from '../db/storage';
-import type { CinemaItem, GameItem, MediaKind, Track } from '../types/media';
+import type { CinemaItem, GameItem, MangaItem, MediaKind, Track } from '../types/media';
 
 const ANONDROP_KEY_STORAGE = 'vexo_anondrop_key';
 
@@ -30,7 +30,7 @@ export interface OfflineSaveRequest {
   filename: string;
   downloadUrl: string;
   source: string;
-  item?: Track | CinemaItem | GameItem;
+  item?: Track | CinemaItem | GameItem | MangaItem;
 }
 
 export async function saveMediaOffline(

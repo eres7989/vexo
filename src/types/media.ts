@@ -175,7 +175,7 @@ export interface DownloadEntry {
   downloadUrl: string;
   source: string;
   downloadedAt: number;
-  item?: Track | CinemaItem | GameItem;
+  item?: Track | CinemaItem | GameItem | MangaItem;
 }
 
 export interface WatchHubPayload {

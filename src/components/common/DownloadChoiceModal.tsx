@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { ArrowRight, Check, Cloud, HardDrive, Loader2, X } from 'lucide-react';
-import type { CinemaItem, GameItem, MediaKind, Track } from '../../types/media';
+import type { CinemaItem, GameItem, MangaItem, MediaKind, Track } from '../../types/media';
 import { saveMediaOffline, uploadMediaToAnonDrop } from '../../lib/offlineStorage';
 import { useAppStore } from '../../store/useAppStore';
 
@@ -13,7 +13,7 @@ export interface DownloadChoiceTarget {
   filename: string;
   downloadUrl: string;
   source: string;
-  item?: Track | CinemaItem | GameItem;
+  item?: Track | CinemaItem | GameItem | MangaItem;
 }
 
 interface DownloadChoiceModalProps {
