@@ -387,7 +387,21 @@ export const GamesHubView: React.FC = () => {
     ].filter((r) => r.length > 0);
   }, [downloadableGames]);
 
-  const allGames = useMemo(() => [...localRoms, ...games], [localRoms, games]);
+  const allGames = useMemo(() => {
+    const seenIds = new Set<string>();
+    const seenTitles = new Set<string>();
+    const deduped: typeof games = [];
+    for (const g of [...localRoms, ...games]) {
+      const idKey = g.id.toLowerCase();
+      const titleKey = (g.title || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+      if (seenIds.has(idKey)) continue;
+      if (titleKey && seenTitles.has(titleKey)) continue;
+      seenIds.add(idKey);
+      if (titleKey) seenTitles.add(titleKey);
+      deduped.push(g);
+    }
+    return deduped;
+  }, [localRoms, games]);
 
   // Category rails
   const rails = useMemo(() => {

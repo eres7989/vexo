@@ -1039,7 +1039,7 @@ async function buildCombinedGamesCatalog(): Promise<GameCatalogItem[]> {
 
   const verifiedCgFeatured = await filterFrameableGames(cgSplit.featured, 24);
 
-  return [
+  const combined = [
     ...wrItems,
     ...gpItems,
     ...czItems,
@@ -1051,6 +1051,32 @@ async function buildCombinedGamesCatalog(): Promise<GameCatalogItem[]> {
     ...verifiedCgFeatured,
     ...fpItems,
   ];
+
+  const deduped: GameCatalogItem[] = [];
+  const seenIds = new Set<string>();
+  const seenTitles = new Set<string>();
+  const seenEmbeds = new Set<string>();
+
+  for (const item of combined) {
+    const idKey = item.id.toLowerCase();
+    const titleKey = item.title
+      .toLowerCase()
+      .normalize('NFKD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-z0-9]/g, '');
+    const embedKey = (item.embedUrl || '').trim().toLowerCase();
+
+    if (seenIds.has(idKey)) continue;
+    if (titleKey && seenTitles.has(titleKey)) continue;
+    if (embedKey && seenEmbeds.has(embedKey)) continue;
+
+    seenIds.add(idKey);
+    if (titleKey) seenTitles.add(titleKey);
+    if (embedKey) seenEmbeds.add(embedKey);
+    deduped.push(item);
+  }
+
+  return deduped;
 }
 
 export async function getCombinedGamesCatalog(): Promise<GameCatalogItem[]> {
