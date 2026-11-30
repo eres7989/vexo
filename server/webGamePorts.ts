@@ -428,6 +428,7 @@ function fetchPlayhopLargeHeaders(rawUrl: string, redirectsLeft = 3): Promise<st
     const req = https.request(
       parsed,
       {
+        family: 4,
         maxHeaderSize: 65536,
         headers: {
           'User-Agent': UA,
@@ -532,8 +533,13 @@ export async function getPlayhopCatalog(): Promise<GameCatalogItem[]> {
         console.warn(`[playhop] 0 matches on ${page.url} (html len=${html.length})`);
       }
       if (items.length >= 20) break;
-    } catch (err) {
-      console.warn(`[playhop] fetch failed for ${page.url}:`, err instanceof Error ? err.message : err);
+    } catch (err: any) {
+      const msg =
+        (Array.isArray(err?.errors) && err.errors.map((e: any) => e?.message || e?.code).join('; ')) ||
+        err?.message ||
+        err?.code ||
+        String(err);
+      console.warn(`[playhop] fetch failed for ${page.url}:`, msg);
     }
   }
 

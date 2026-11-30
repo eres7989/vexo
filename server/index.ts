@@ -41,7 +41,7 @@ import {
 } from './artwork.js';
 import { resolveQuenqEmbed } from './quenq.js';
 import { getCombinedGamesCatalog, resolveFoundPlayEmbed } from './gamesProviders.js';
-import { resolveItchEmbed, resolvePlayhopEmbed } from './webGamePorts.js';
+import { getPlayhopCatalog, resolveItchEmbed, resolvePlayhopEmbed } from './webGamePorts.js';
 import { getDownloadableGameDetail, getDownloadableGamesCatalog } from './gameDownloads.js';
 import {
   downloadTorrentFile,
@@ -2593,6 +2593,9 @@ app.get('/api/games/catalog', async (req, res) => {
       if (source && source !== 'all') {
         const prefix = GAME_SOURCE_PREFIXES[source];
         items = prefix ? items.filter((item) => item.id.startsWith(prefix)) : [];
+        if (source === 'playhop' && items.length === 0) {
+          items = await getPlayhopCatalog();
+        }
       }
 
       if (category && category.toLowerCase() !== 'all') {
