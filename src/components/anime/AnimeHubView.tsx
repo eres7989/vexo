@@ -2,6 +2,7 @@ import React, { useMemo } from 'react';
 import { useAppStore } from '../../store/useAppStore';
 import type { CinemaItem } from '../../types/media';
 import { WatchHeroBillboard } from '../cinema/WatchHeroBillboard';
+import { WatchHubSkeleton } from '../cinema/WatchHubSkeleton';
 import { WatchMediaRail } from '../cinema/WatchMediaRail';
 
 function getAnimeDedupeKey(item: CinemaItem): string {
@@ -30,7 +31,7 @@ function isAnimeMovieItem(item: CinemaItem): boolean {
 }
 
 export const AnimeHubView: React.FC = () => {
-  const { watchHub, anime, openCinema, favoriteIds, toggleFavorite } = useAppStore();
+  const { watchHub, watchHubLoading, anime, openCinema, favoriteIds, toggleFavorite } = useAppStore();
 
   const showcaseData = useMemo(() => {
     const newestAnime = dedupeAnime(watchHub?.animeNewest || []);
@@ -92,6 +93,10 @@ export const AnimeHubView: React.FC = () => {
       mysteryDramaThriller,
     };
   }, [watchHub, anime]);
+
+  if (!watchHub && watchHubLoading) {
+    return <WatchHubSkeleton />;
+  }
 
   return (
     <div className="space-y-6 pb-8">

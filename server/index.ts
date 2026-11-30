@@ -3465,4 +3465,10 @@ app.use((err: unknown, _req: express.Request, res: express.Response, _next: expr
 
 app.listen(PORT, () => {
   console.log(`SQUARE companion server listening on http://localhost:${PORT}`);
+  // Pre-warm primary catalog caches shortly after boot so first-visit users don't hit cold-start delays
+  setTimeout(() => {
+    void getWatchHubFeed().catch(() => {});
+    void getCombinedGamesCatalog().catch(() => {});
+    void getMangaCatalog('').catch(() => {});
+  }, 1500);
 });

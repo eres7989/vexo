@@ -90,6 +90,7 @@ interface AppState {
 
   // Cinema & Anime
   watchHub: WatchHubPayload | null;
+  watchHubLoading: boolean;
   movies: CinemaItem[];
   tvShows: CinemaItem[];
   anime: CinemaItem[];
@@ -1501,6 +1502,7 @@ export const useAppStore = create<AppState>((set, get) => {
     selectedArtist: null,
 
     watchHub: null,
+    watchHubLoading: true,
     movies: SEED_MOVIES,
     tvShows: [],
     anime: [],
@@ -2585,11 +2587,15 @@ export const useAppStore = create<AppState>((set, get) => {
         }
       });
 
-      void fetchJsonWithRetry<WatchHubPayload>('/api/cinema/watch-hub').then((watchHubVal) => {
-        if (watchHubVal && typeof watchHubVal === 'object' && Array.isArray(watchHubVal.hero)) {
-          set({ watchHub: watchHubVal });
-        }
-      });
+      void fetchJsonWithRetry<WatchHubPayload>('/api/cinema/watch-hub')
+        .then((watchHubVal) => {
+          if (watchHubVal && typeof watchHubVal === 'object' && Array.isArray(watchHubVal.hero)) {
+            set({ watchHub: watchHubVal });
+          }
+        })
+        .finally(() => {
+          set({ watchHubLoading: false });
+        });
 
       void fetchJsonWithRetry<{ items?: CinemaItem[] }>('/api/movies/catalog').then((moviesVal) => {
         if (Array.isArray(moviesVal?.items) && moviesVal.items.length > 0) {

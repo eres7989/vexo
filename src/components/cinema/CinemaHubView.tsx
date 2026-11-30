@@ -2,10 +2,11 @@ import React, { useMemo } from 'react';
 import { useAppStore } from '../../store/useAppStore';
 import type { CinemaItem } from '../../types/media';
 import { WatchHeroBillboard } from './WatchHeroBillboard';
+import { WatchHubSkeleton } from './WatchHubSkeleton';
 import { WatchMediaRail } from './WatchMediaRail';
 
 export const CinemaHubView: React.FC = () => {
-  const { watchHub, movies, tvShows, openCinema, favoriteIds, toggleFavorite } = useAppStore();
+  const { watchHub, watchHubLoading, movies, tvShows, openCinema, favoriteIds, toggleFavorite } = useAppStore();
 
   const handleToggleFavorite = (item: CinemaItem) => {
     void toggleFavorite(item, 'movie');
@@ -36,6 +37,10 @@ export const CinemaHubView: React.FC = () => {
       dramas,
     };
   }, [watchHub, movies, tvShows]);
+
+  if (!watchHub && watchHubLoading) {
+    return <WatchHubSkeleton />;
+  }
 
   return (
     <div className="space-y-6 pb-8">
