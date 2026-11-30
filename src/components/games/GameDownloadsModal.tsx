@@ -1,5 +1,19 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { Download, ExternalLink, HardDrive, Loader2, Search, X } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Cpu,
+  Download,
+  ExternalLink,
+  HardDrive,
+  Info,
+  Loader2,
+  Monitor,
+  Search,
+  Sparkles,
+  ThumbsUp,
+  X,
+} from 'lucide-react';
 import { ResilientImage } from '../common/ResilientImage';
 import { fetchJsonWithRetry } from '../../lib/fetchWithRetry';
 
@@ -20,11 +34,51 @@ interface GameDownloadLink {
   name?: string;
 }
 
+interface GameCompatibilityPlatform {
+  platform: string;
+  status: string;
+  reportsCount: number;
+  osVersion?: string;
+  instructions?: string;
+}
+
+interface RelatedGameCard {
+  slug: string;
+  title: string;
+  cover: string;
+  coverVertical: string;
+  description: string;
+  genres: string[];
+}
+
 interface DownloadableGameDetail {
   slug: string;
   cover?: string;
   coverVertical?: string;
   description?: string;
+  aboutParagraphs?: string[];
+  developer?: string;
+  releaseYear?: number;
+  genres?: string[];
+  rating?: number;
+  version?: string;
+  sourceGroup?: string;
+  dlc?: string;
+  addedAt?: string;
+  platformBadges?: string[];
+  importantNote?: string;
+  features?: string[];
+  screenshots?: string[];
+  systemRequirements?: {
+    minimum: string[];
+    recommended: string[];
+  };
+  compatibility?: {
+    headline?: string;
+    platforms: GameCompatibilityPlatform[];
+  };
+  seriesGames?: RelatedGameCard[];
+  similarGames?: RelatedGameCard[];
   downloadSize?: string;
   installSize?: string;
   links: GameDownloadLink[];
@@ -52,6 +106,8 @@ export const GameDownloadsModal: React.FC<GameDownloadsModalProps> = ({
   const [detail, setDetail] = useState<DownloadableGameDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [visibleCount, setVisibleCount] = useState(60);
+  const [activeScreenshot, setActiveScreenshot] = useState<string | null>(null);
+  const bodyScrollRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (open) {
@@ -98,6 +154,8 @@ export const GameDownloadsModal: React.FC<GameDownloadsModalProps> = ({
     let active = true;
     setDetailLoading(true);
     setDetail(null);
+    setActiveScreenshot(null);
+    bodyScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
     void fetchJsonWithRetry<{ detail?: DownloadableGameDetail }>(
       `/api/games/download-detail?slug=${encodeURIComponent(selectedGame.slug)}`
     )
@@ -117,13 +175,14 @@ export const GameDownloadsModal: React.FC<GameDownloadsModalProps> = ({
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        if (selectedGame) setSelectedGame(null);
+        if (activeScreenshot) setActiveScreenshot(null);
+        else if (selectedGame) setSelectedGame(null);
         else onClose();
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [open, selectedGame, onClose]);
+  }, [open, activeScreenshot, selectedGame, onClose]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -186,9 +245,25 @@ export const GameDownloadsModal: React.FC<GameDownloadsModalProps> = ({
       </div>
 
       {/* Body */}
-      <div className="flex-1 overflow-y-auto px-4 sm:px-8 py-6">
+      <div ref={bodyScrollRef} className="flex-1 overflow-y-auto px-4 sm:px-8 py-6">
         {selectedGame ? (
-          <div className="max-w-4xl mx-auto space-y-6">
+          <div className="max-w-5xl mx-auto space-y-6 pb-8">
+            {/* Important Notice Banner */}
+            {detail?.importantNote && (
+              <div className="rounded-2xl border border-amber-400/35 bg-amber-500/10 px-4 py-3.5 flex items-start gap-3">
+                <AlertTriangle className="w-5 h-5 text-amber-300 shrink-0 mt-0.5" />
+                <div className="min-w-0">
+                  <p className="text-[11px] font-black uppercase tracking-widest text-amber-300">
+                    Important Note
+                  </p>
+                  <p className="text-sm text-white/90 mt-0.5 leading-relaxed">
+                    {detail.importantNote}
+                  </p>
+                </div>
+              </div>
+            )}
+
+            {/* Hero Card */}
             <div className="relative rounded-3xl overflow-hidden border border-white/15 bg-white/[0.04]">
               <div className="relative h-52 sm:h-72 w-full">
                 <img
@@ -213,10 +288,10 @@ export const GameDownloadsModal: React.FC<GameDownloadsModalProps> = ({
                 />
                 <div className="space-y-3 min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
-                    {selectedGame.genres.map((g) => (
+                    {(detail?.genres?.length ? detail.genres : selectedGame.genres).map((g) => (
                       <span
                         key={g}
-                        className="px-2.5 py-0.5 rounded-full bg-white/10 border border-white/15 text-[11px] font-bold text-white/85"
+                        className="px-2.5 py-0.5 rounded-full bg-white/10 border border-white/15 text-[11px] font-bold uppercase tracking-wider text-white/85"
                       >
                         {g}
                       </span>
@@ -227,15 +302,41 @@ export const GameDownloadsModal: React.FC<GameDownloadsModalProps> = ({
                         {detail?.downloadSize || selectedGame.downloadSize}
                       </span>
                     )}
+                    {detail?.rating !== undefined && (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-sky-500/15 border border-sky-400/30 text-[11px] font-bold text-sky-300">
+                        <ThumbsUp className="w-3 h-3" />
+                        {detail.rating}% positive
+                      </span>
+                    )}
                     {detail?.installSize && (
                       <span className="text-[11px] text-white/55">
                         Install: {detail.installSize}
                       </span>
                     )}
                   </div>
-                  <h3 className="text-2xl sm:text-3xl font-black text-white leading-tight">
-                    {selectedGame.title}
-                  </h3>
+                  <div>
+                    <h3 className="text-2xl sm:text-3xl font-black text-white leading-tight">
+                      {selectedGame.title}
+                    </h3>
+                    {(detail?.developer || detail?.releaseYear) && (
+                      <p className="text-xs sm:text-sm font-medium text-white/60 mt-1">
+                        {[detail?.developer, detail?.releaseYear].filter(Boolean).join(' • ')}
+                      </p>
+                    )}
+                  </div>
+                  {detail?.platformBadges && detail.platformBadges.length > 0 && (
+                    <div className="flex flex-wrap gap-2">
+                      {detail.platformBadges.map((badge) => (
+                        <span
+                          key={badge}
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/[0.06] border border-white/10 text-[11px] font-semibold text-white/75"
+                        >
+                          <CheckCircle2 className="w-3 h-3 text-emerald-400" />
+                          {badge}
+                        </span>
+                      ))}
+                    </div>
+                  )}
                   <p className="text-sm text-white/75 leading-relaxed">
                     {detail?.description || selectedGame.description}
                   </p>
@@ -243,6 +344,45 @@ export const GameDownloadsModal: React.FC<GameDownloadsModalProps> = ({
               </div>
             </div>
 
+            {/* Release Metadata Grid */}
+            {(detail?.sourceGroup || detail?.version || detail?.dlc || detail?.addedAt) && (
+              <div className="liquid-glass rounded-3xl p-5 grid grid-cols-2 sm:grid-cols-4 gap-4">
+                {detail.sourceGroup && (
+                  <div>
+                    <p className="text-[10px] font-bold uppercase tracking-widest text-white/45">
+                      Release Group
+                    </p>
+                    <p className="text-sm font-bold text-white mt-0.5">{detail.sourceGroup}</p>
+                  </div>
+                )}
+                {detail.version && (
+                  <div>
+                    <p className="text-[10px] font-bold uppercase tracking-widest text-white/45">
+                      Version / Build
+                    </p>
+                    <p className="text-sm font-bold text-white mt-0.5 truncate">{detail.version}</p>
+                  </div>
+                )}
+                {detail.dlc && (
+                  <div>
+                    <p className="text-[10px] font-bold uppercase tracking-widest text-white/45">
+                      DLC Included
+                    </p>
+                    <p className="text-sm font-bold text-white mt-0.5">{detail.dlc}</p>
+                  </div>
+                )}
+                {detail.addedAt && (
+                  <div>
+                    <p className="text-[10px] font-bold uppercase tracking-widest text-white/45">
+                      Updated
+                    </p>
+                    <p className="text-sm font-bold text-white mt-0.5">{detail.addedAt}</p>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Download Mirrors */}
             <div className="liquid-glass rounded-3xl p-6 space-y-4">
               <h4 className="text-sm font-black uppercase tracking-widest text-white">
                 Download Mirrors
@@ -250,7 +390,7 @@ export const GameDownloadsModal: React.FC<GameDownloadsModalProps> = ({
               {detailLoading ? (
                 <div className="flex items-center gap-2.5 text-sm text-white/70 py-4">
                   <Loader2 className="w-4 h-4 animate-spin" />
-                  Resolving download links...
+                  Resolving download links & game info...
                 </div>
               ) : detail && detail.links.length > 0 ? (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -280,6 +420,243 @@ export const GameDownloadsModal: React.FC<GameDownloadsModalProps> = ({
                 </p>
               )}
             </div>
+
+            {/* Screenshots Gallery */}
+            {detail?.screenshots && detail.screenshots.length > 0 && (
+              <div className="liquid-glass rounded-3xl p-6 space-y-4">
+                <h4 className="text-sm font-black uppercase tracking-widest text-white">
+                  Screenshots
+                </h4>
+                <div className="flex gap-3 overflow-x-auto pb-2 snap-x">
+                  {detail.screenshots.map((shot, idx) => (
+                    <button
+                      key={shot}
+                      type="button"
+                      onClick={() => setActiveScreenshot(shot)}
+                      className="shrink-0 w-64 sm:w-72 aspect-video rounded-2xl overflow-hidden border border-white/15 hover:border-white/45 transition snap-start cursor-pointer group"
+                    >
+                      <img
+                        src={shot}
+                        alt={`${selectedGame.title} screenshot ${idx + 1}`}
+                        loading="lazy"
+                        className="w-full h-full object-cover group-hover:scale-105 transition duration-300"
+                      />
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Features & About This Game */}
+            {((detail?.aboutParagraphs && detail.aboutParagraphs.length > 0) ||
+              (detail?.features && detail.features.length > 0)) && (
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                {detail?.aboutParagraphs && detail.aboutParagraphs.length > 0 && (
+                  <div className="liquid-glass rounded-3xl p-6 space-y-3 lg:col-span-2">
+                    <h4 className="text-sm font-black uppercase tracking-widest text-white flex items-center gap-2">
+                      <Info className="w-4 h-4 text-white/70" />
+                      About This Game
+                    </h4>
+                    <div className="space-y-3 text-sm text-white/75 leading-relaxed">
+                      {detail.aboutParagraphs.map((para, idx) => (
+                        <p key={idx}>{para}</p>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {detail?.features && detail.features.length > 0 && (
+                  <div className="liquid-glass rounded-3xl p-6 space-y-3">
+                    <h4 className="text-sm font-black uppercase tracking-widest text-white flex items-center gap-2">
+                      <Sparkles className="w-4 h-4 text-white/70" />
+                      Features
+                    </h4>
+                    <div className="flex flex-wrap gap-2">
+                      {detail.features.map((feat) => (
+                        <span
+                          key={feat}
+                          className="px-2.5 py-1 rounded-xl bg-white/[0.06] border border-white/10 text-xs font-medium text-white/80"
+                        >
+                          {feat}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* System Requirements */}
+            {detail?.systemRequirements &&
+              (detail.systemRequirements.minimum.length > 0 ||
+                detail.systemRequirements.recommended.length > 0) && (
+                <div className="liquid-glass rounded-3xl p-6 space-y-4">
+                  <h4 className="text-sm font-black uppercase tracking-widest text-white flex items-center gap-2">
+                    <Cpu className="w-4 h-4 text-white/70" />
+                    System Requirements
+                  </h4>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                    {detail.systemRequirements.minimum.length > 0 && (
+                      <div className="rounded-2xl bg-white/[0.03] border border-white/10 p-4 space-y-2">
+                        <p className="text-xs font-black uppercase tracking-widest text-emerald-300">
+                          Minimum
+                        </p>
+                        <ul className="space-y-1.5 text-xs text-white/75 leading-relaxed">
+                          {detail.systemRequirements.minimum.map((line, i) => (
+                            <li key={i}>{line}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                    {detail.systemRequirements.recommended.length > 0 && (
+                      <div className="rounded-2xl bg-white/[0.03] border border-white/10 p-4 space-y-2">
+                        <p className="text-xs font-black uppercase tracking-widest text-sky-300">
+                          Recommended
+                        </p>
+                        <ul className="space-y-1.5 text-xs text-white/75 leading-relaxed">
+                          {detail.systemRequirements.recommended.map((line, i) => (
+                            <li key={i}>{line}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+
+            {/* Compatibility */}
+            {detail?.compatibility && detail.compatibility.platforms.length > 0 && (
+              <div className="liquid-glass rounded-3xl p-6 space-y-4">
+                <div>
+                  <h4 className="text-sm font-black uppercase tracking-widest text-white flex items-center gap-2">
+                    <Monitor className="w-4 h-4 text-white/70" />
+                    Compatibility
+                  </h4>
+                  {detail.compatibility.headline && (
+                    <p className="text-xs sm:text-sm text-white/75 mt-1.5">
+                      {detail.compatibility.headline}
+                    </p>
+                  )}
+                </div>
+                <div className="divide-y divide-white/10 rounded-2xl border border-white/10 bg-white/[0.03] overflow-hidden">
+                  {detail.compatibility.platforms.map((p) => (
+                    <div key={p.platform} className="px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                      <div className="flex items-center gap-3">
+                        <span className="text-sm font-bold text-white w-28">{p.platform}</span>
+                        <span
+                          className={`text-xs font-semibold px-2.5 py-0.5 rounded-full border ${
+                            p.status === 'Working'
+                              ? 'bg-emerald-500/15 border-emerald-400/30 text-emerald-300'
+                              : p.status.includes('setup')
+                                ? 'bg-amber-500/15 border-amber-400/30 text-amber-300'
+                                : p.status === 'Not working'
+                                  ? 'bg-rose-500/15 border-rose-400/30 text-rose-300'
+                                  : 'bg-white/5 border-white/15 text-white/55'
+                          }`}
+                        >
+                          {p.status}
+                        </span>
+                      </div>
+                      <div className="text-xs text-white/60 flex flex-wrap items-center gap-2">
+                        {p.osVersion && <span>{p.osVersion}</span>}
+                        <span>
+                          {p.reportsCount > 0
+                            ? `${p.reportsCount} ${p.reportsCount === 1 ? 'report' : 'reports'}`
+                            : 'No reports'}
+                        </span>
+                        {p.instructions && (
+                          <span className="text-amber-200/85 italic">• {p.instructions}</span>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* In This Series */}
+            {detail?.seriesGames && detail.seriesGames.length > 0 && (
+              <div className="space-y-3">
+                <h4 className="text-sm font-black uppercase tracking-widest text-white">
+                  In This Series
+                </h4>
+                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
+                  {detail.seriesGames.map((rel) => (
+                    <button
+                      key={rel.slug}
+                      type="button"
+                      onClick={() =>
+                        setSelectedGame({
+                          slug: rel.slug,
+                          title: rel.title,
+                          cover: rel.cover,
+                          coverVertical: rel.coverVertical,
+                          description: rel.description,
+                          genres: rel.genres,
+                        })
+                      }
+                      className="text-left rounded-2xl overflow-hidden border border-white/15 bg-white/[0.04] hover:border-white/40 hover:bg-white/[0.08] transition cursor-pointer group flex flex-col"
+                    >
+                      <div className="aspect-video w-full overflow-hidden bg-black/40">
+                        <ResilientImage
+                          src={rel.cover || '/covers/cover-fallback.svg'}
+                          alt={rel.title}
+                          className="w-full h-full object-cover group-hover:scale-105 transition duration-300"
+                        />
+                      </div>
+                      <div className="p-3.5 space-y-1.5 flex-1 flex flex-col">
+                        <p className="text-sm font-bold text-white line-clamp-1">{rel.title}</p>
+                        {rel.description && (
+                          <p className="text-xs text-white/60 line-clamp-2">{rel.description}</p>
+                        )}
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* More Like This */}
+            {detail?.similarGames && detail.similarGames.length > 0 && (
+              <div className="space-y-3">
+                <h4 className="text-sm font-black uppercase tracking-widest text-white">
+                  More Like This
+                </h4>
+                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
+                  {detail.similarGames.map((rel) => (
+                    <button
+                      key={rel.slug}
+                      type="button"
+                      onClick={() =>
+                        setSelectedGame({
+                          slug: rel.slug,
+                          title: rel.title,
+                          cover: rel.cover,
+                          coverVertical: rel.coverVertical,
+                          description: rel.description,
+                          genres: rel.genres,
+                        })
+                      }
+                      className="text-left rounded-2xl overflow-hidden border border-white/15 bg-white/[0.04] hover:border-white/40 hover:bg-white/[0.08] transition cursor-pointer group flex flex-col"
+                    >
+                      <div className="aspect-video w-full overflow-hidden bg-black/40">
+                        <ResilientImage
+                          src={rel.cover || '/covers/cover-fallback.svg'}
+                          alt={rel.title}
+                          className="w-full h-full object-cover group-hover:scale-105 transition duration-300"
+                        />
+                      </div>
+                      <div className="p-3.5 space-y-1.5 flex-1 flex flex-col">
+                        <p className="text-sm font-bold text-white line-clamp-1">{rel.title}</p>
+                        {rel.description && (
+                          <p className="text-xs text-white/60 line-clamp-2">{rel.description}</p>
+                        )}
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         ) : (
           <div className="max-w-7xl mx-auto space-y-6">
@@ -357,6 +734,29 @@ export const GameDownloadsModal: React.FC<GameDownloadsModalProps> = ({
           </div>
         )}
       </div>
+
+      {/* Screenshot Lightbox */}
+      {activeScreenshot && (
+        <div
+          className="fixed inset-0 z-[140] bg-black/90 flex items-center justify-center p-4 sm:p-8"
+          onClick={() => setActiveScreenshot(null)}
+        >
+          <button
+            type="button"
+            onClick={() => setActiveScreenshot(null)}
+            aria-label="Close screenshot preview"
+            className="liquid-pill w-10 h-10 inline-flex items-center justify-center text-white absolute top-5 right-5 cursor-pointer"
+          >
+            <X className="w-5 h-5" />
+          </button>
+          <img
+            src={activeScreenshot}
+            alt="Game screenshot preview"
+            className="max-w-full max-h-full rounded-2xl border border-white/20 shadow-2xl object-contain"
+            onClick={(e) => e.stopPropagation()}
+          />
+        </div>
+      )}
     </div>
   );
 };
