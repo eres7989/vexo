@@ -101,6 +101,15 @@ interface AppState {
   // Games
   games: GameItem[];
   activeGame: GameItem | null;
+  pcGameDownloadTarget: {
+    slug: string;
+    title: string;
+    cover: string;
+    coverVertical: string;
+    description: string;
+    genres: string[];
+    downloadSize?: string;
+  } | null;
 
   // Manga
   manga: MangaItem[];
@@ -166,6 +175,16 @@ interface AppState {
   closeCinema: () => void;
   openGame: (game: GameItem) => void;
   closeGame: () => void;
+  openPcGameDownload: (game: {
+    slug: string;
+    title: string;
+    cover: string;
+    coverVertical: string;
+    description: string;
+    genres: string[];
+    downloadSize?: string;
+  }) => void;
+  clearPcGameDownloadTarget: () => void;
   openManga: (item: MangaItem, chapterId?: string) => void;
   setActiveMangaChapterId: (chapterId: string | null) => void;
   closeManga: () => void;
@@ -1512,6 +1531,7 @@ export const useAppStore = create<AppState>((set, get) => {
 
     games: SEED_GAMES,
     activeGame: restoredGame ?? null,
+    pcGameDownloadTarget: null,
 
     manga: [],
     activeManga: restoredManga,
@@ -2093,6 +2113,13 @@ export const useAppStore = create<AppState>((set, get) => {
       safeSessionRemove('sq_session_game');
       writeHashRoute(get().activeTab);
       set({ activeGame: null });
+    },
+    openPcGameDownload: (game) => {
+      writeHashRoute('games');
+      set({ activeTab: 'games', pcGameDownloadTarget: game });
+    },
+    clearPcGameDownloadTarget: () => {
+      set({ pcGameDownloadTarget: null });
     },
 
     openManga: (item, chapterId) => {

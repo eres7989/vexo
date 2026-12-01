@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
 import type { AppTab, CinemaItem, GameItem, MangaItem, Track, UserPlaylist } from '../../types/media';
+import type { DownloadableGameItem } from '../games/GameDownloadsModal';
 import { triggerTrackDownload } from '../../utils/musicDownload';
 import { MediaImage } from '../glass/MediaImage';
 
@@ -26,7 +27,7 @@ type SearchContext = AppTab | 'all';
 type CinemaTypeFilter = 'all' | 'movies' | 'tv' | 'local';
 type AnimeTypeFilter = 'all' | 'series' | 'movies';
 type MusicSourceFilter = 'all' | 'ytmusic' | 'saavn' | 'audius' | 'local';
-type GameModeFilter = 'all' | 'web' | 'retro' | 'local';
+type GameModeFilter = 'all' | 'pc' | 'web' | 'retro' | 'local';
 type LibraryScopeFilter = 'all' | 'playlists' | 'audio' | 'video' | 'roms';
 
 const CONTEXT_META: Record<
@@ -262,6 +263,7 @@ export const SearchModal: React.FC = () => {
     setPlayerOpen,
     openCinema,
     openGame,
+    openPcGameDownload,
     openManga,
     openPlaylistModal,
     selectUserPlaylist,
@@ -296,13 +298,15 @@ export const SearchModal: React.FC = () => {
   const [remoteAnimeHits, setRemoteAnimeHits] = useState<CinemaItem[] | null>(null);
   const [remoteMusicHits, setRemoteMusicHits] = useState<Track[] | null>(null);
   const [remoteMangaHits, setRemoteMangaHits] = useState<MangaItem[] | null>(null);
+  const [remotePcGames, setRemotePcGames] = useState<DownloadableGameItem[] | null>(null);
   const [allHubHits, setAllHubHits] = useState<{
     music: Track[];
     movies: CinemaItem[];
     tv: CinemaItem[];
     anime: CinemaItem[];
     manga: MangaItem[];
-  }>({ music: [], movies: [], tv: [], anime: [], manga: [] });
+    pcGames: DownloadableGameItem[];
+  }>({ music: [], movies: [], tv: [], anime: [], manga: [], pcGames: [] });
 
   const [downloadedTrackId, setDownloadedTrackId] = useState<string | null>(null);
 
@@ -336,7 +340,8 @@ export const SearchModal: React.FC = () => {
     setRemoteAnimeHits(null);
     setRemoteMusicHits(null);
     setRemoteMangaHits(null);
-    setAllHubHits({ music: [], movies: [], tv: [], anime: [], manga: [] });
+    setRemotePcGames(null);
+    setAllHubHits({ music: [], movies: [], tv: [], anime: [], manga: [], pcGames: [] });
   }, []);
 
   // Context initialization on open + Escape / cleanup handling
@@ -555,11 +560,39 @@ export const SearchModal: React.FC = () => {
     }
   };
 
+  const fetchPcGames = useCallback(async (term: string) => {
+    const trimmed = term.trim();
+    if (!trimmed) {
+      setRemotePcGames(null);
+      return;
+    }
+    try {
+      const res = await fetch(`/api/games/downloads?q=${encodeURIComponent(trimmed)}`);
+      const data = (res.ok ? await res.json() : {}) as { items?: DownloadableGameItem[] };
+      setRemotePcGames(Array.isArray(data.items) ? data.items : []);
+    } catch {
+      setRemotePcGames([]);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!searchOpen || (searchContext !== 'games' && searchContext !== 'all')) return;
+    const trimmed = query.trim();
+    if (!trimmed) {
+      setRemotePcGames(null);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      void fetchPcGames(trimmed);
+    }, 240);
+    return () => window.clearTimeout(timer);
+  }, [searchOpen, searchContext, query, fetchPcGames]);
+
   const fetchAllHubs = async (term: string) => {
     const trimmed = term.trim();
     if (!trimmed) {
       cancelPendingFetch();
-      setAllHubHits({ music: [], movies: [], tv: [], anime: [], manga: [] });
+      setAllHubHits({ music: [], movies: [], tv: [], anime: [], manga: [], pcGames: [] });
       return;
     }
 
@@ -567,13 +600,14 @@ export const SearchModal: React.FC = () => {
 
     try {
       const encoded = encodeURIComponent(trimmed);
-      const [mRes, mvRes, tvRes, anRes, anStreamRes, mangaRes] = await Promise.allSettled([
+      const [mRes, mvRes, tvRes, anRes, anStreamRes, mangaRes, pcGamesRes] = await Promise.allSettled([
         fetchJsonChecked<{ tracks?: Track[] }>(`/api/music/discover?q=${encoded}`, controller.signal),
         fetchJsonChecked<{ items?: CinemaItem[] }>(`/api/movies/catalog?q=${encoded}`, controller.signal),
         fetchJsonChecked<{ items?: CinemaItem[] }>(`/api/tv/catalog?q=${encoded}`, controller.signal),
         fetchJsonChecked<{ items?: CinemaItem[] }>(`/api/anime/catalog?q=${encoded}`, controller.signal),
         fetchJsonChecked<{ items?: CinemaItem[] }>(`/api/anime/stream-catalog?q=${encoded}`, controller.signal),
         fetchJsonChecked<{ items?: MangaItem[] }>(`/api/manga/catalog?q=${encoded}`, controller.signal),
+        fetchJsonChecked<{ items?: DownloadableGameItem[] }>(`/api/games/downloads?q=${encoded}`, controller.signal),
       ]);
 
       if (controller.signal.aborted || searchSeqRef.current !== seq) return;
@@ -589,6 +623,7 @@ export const SearchModal: React.FC = () => {
         tv: tvRes.status === 'fulfilled' ? tvRes.value.items || [] : [],
         anime: animeCombined,
         manga: mangaRes.status === 'fulfilled' ? dedupeManga(mangaRes.value.items || []) : [],
+        pcGames: pcGamesRes.status === 'fulfilled' ? pcGamesRes.value.items || [] : [],
       });
     } catch (err) {
       if (isAbortError(err, controller.signal) || searchSeqRef.current !== seq) return;
@@ -611,6 +646,7 @@ export const SearchModal: React.FC = () => {
       if (nextContext === 'cinema') void fetchCinema('all', { q: trimmed });
       else if (nextContext === 'anime') void fetchAnime(trimmed);
       else if (nextContext === 'music') void fetchMusic(trimmed);
+      else if (nextContext === 'games') void fetchPcGames(trimmed);
       else if (nextContext === 'manga') void fetchManga(trimmed);
       else if (nextContext === 'all') void fetchAllHubs(trimmed);
     }
@@ -628,6 +664,8 @@ export const SearchModal: React.FC = () => {
     } else if (searchContext === 'music') {
       setActiveMood(null);
       void fetchMusic(trimmed);
+    } else if (searchContext === 'games') {
+      void fetchPcGames(trimmed);
     } else if (searchContext === 'manga') {
       void fetchManga(trimmed);
     } else if (searchContext === 'all') {
@@ -665,7 +703,7 @@ export const SearchModal: React.FC = () => {
         setRemoteMangaHits(null);
       } else if (searchContext === 'all') {
         cancelPendingFetch();
-        setAllHubHits({ music: [], movies: [], tv: [], anime: [], manga: [] });
+        setAllHubHits({ music: [], movies: [], tv: [], anime: [], manga: [], pcGames: [] });
       }
     }
   };
@@ -778,6 +816,7 @@ export const SearchModal: React.FC = () => {
   }, [musicSource, qLower, localTracks, remoteMusicHits, tracks]);
 
   const gameResults = useMemo(() => {
+    if (gameMode === 'pc') return [];
     const pool =
       gameMode === 'local'
         ? localRoms
@@ -802,6 +841,15 @@ export const SearchModal: React.FC = () => {
       );
     });
   }, [gameMode, gameGenre, qLower, localRoms, games]);
+
+  const pcGameResults = useMemo(() => {
+    if (gameMode === 'web' || gameMode === 'retro' || gameMode === 'local') return [];
+    const list = remotePcGames || [];
+    if (gameGenre === 'All') return list;
+    return list.filter((g) =>
+      g.genres.some((genre) => genre.toLowerCase().includes(gameGenre.toLowerCase()))
+    );
+  }, [gameMode, gameGenre, remotePcGames]);
 
   const mangaResults = useMemo(() => {
     const localFiltered = manga.filter((m) => {
@@ -1080,6 +1128,38 @@ export const SearchModal: React.FC = () => {
       </button>
     );
   };
+
+  const renderPcGameCard = (g: DownloadableGameItem) => (
+    <button
+      key={`pc-${g.slug}`}
+      type="button"
+      onClick={() => {
+        setSearchOpen(false);
+        openPcGameDownload(g);
+      }}
+      className="w-full liquid-glass glass-sheen rounded-[20px] p-3 flex items-center gap-3 text-left cursor-pointer hover:bg-white/15 transition"
+    >
+      <MediaImage
+        src={g.coverVertical || g.cover || '/covers/cover-fallback.svg'}
+        alt={g.title}
+        className="w-12 h-12 rounded-[12px] object-cover shrink-0"
+      />
+      <div className="min-w-0 flex-1">
+        <p className="text-sm font-semibold truncate">{g.title}</p>
+        <p className="text-xs text-white/60 truncate">
+          {g.genres.slice(0, 2).join(' • ') || 'PC Game'}
+        </p>
+        <div className="flex items-center gap-1.5 mt-1">
+          <span className="inline-block px-1.5 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/30 text-[9px] font-bold uppercase tracking-wider text-emerald-300">
+            PC Download
+          </span>
+          {g.downloadSize && (
+            <span className="text-[10px] text-white/55">{g.downloadSize}</span>
+          )}
+        </div>
+      </div>
+    </button>
+  );
 
   const renderMangaCard = (item: MangaItem) => (
     <button
@@ -1448,6 +1528,7 @@ export const SearchModal: React.FC = () => {
               {(
                 [
                   { id: 'all', label: 'All' },
+                  { id: 'pc', label: 'PC Downloads' },
                   { id: 'web', label: 'Web & Built-In' },
                   { id: 'retro', label: 'Retro Vault' },
                   { id: 'local', label: `Local ROMs (${localRoms.length})` },
@@ -1630,20 +1711,35 @@ export const SearchModal: React.FC = () => {
         )}
 
         {searchContext === 'games' && (
-          <section className="space-y-3">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-white/60 flex items-center gap-1.5">
-              <Gamepad2 className="w-3.5 h-3.5" /> Games ({gameResults.length})
-            </h3>
-            {gameResults.length > 0 ? (
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-3">
-                {gameResults.slice(0, 35).map(renderGameCard)}
-              </div>
-            ) : (
-              <div className="liquid-glass rounded-[20px] p-6 text-center text-sm text-white/60">
-                No matching games found.
-              </div>
+          <div className="space-y-6">
+            {pcGameResults.length > 0 && (
+              <section className="space-y-3">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-white/60 flex items-center gap-1.5">
+                  <Download className="w-3.5 h-3.5 text-emerald-400" /> PC Game Downloads ({pcGameResults.length})
+                </h3>
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-3">
+                  {pcGameResults.slice(0, 35).map(renderPcGameCard)}
+                </div>
+              </section>
             )}
-          </section>
+
+            {(gameResults.length > 0 || pcGameResults.length === 0) && (
+              <section className="space-y-3">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-white/60 flex items-center gap-1.5">
+                  <Gamepad2 className="w-3.5 h-3.5" /> Games ({gameResults.length})
+                </h3>
+                {gameResults.length > 0 ? (
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-3">
+                    {gameResults.slice(0, 35).map(renderGameCard)}
+                  </div>
+                ) : (
+                  <div className="liquid-glass rounded-[20px] p-6 text-center text-sm text-white/60">
+                    No matching games found.
+                  </div>
+                )}
+              </section>
+            )}
+          </div>
         )}
 
         {searchContext === 'manga' && (
@@ -1761,6 +1857,19 @@ export const SearchModal: React.FC = () => {
                     ...allHubHits.movies.slice(0, 5),
                     ...allHubHits.anime.slice(0, 5),
                   ]).map(renderCinemaCard)}
+                </div>
+              </section>
+            )}
+
+            {(allHubHits.pcGames.length > 0 || (remotePcGames && remotePcGames.length > 0)) && (
+              <section className="space-y-3">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-white/60 flex items-center gap-1.5">
+                  <Download className="w-3.5 h-3.5 text-emerald-400" /> PC Game Downloads
+                </h3>
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-3">
+                  {(allHubHits.pcGames.length > 0 ? allHubHits.pcGames : remotePcGames || [])
+                    .slice(0, 10)
+                    .map(renderPcGameCard)}
                 </div>
               </section>
             )}

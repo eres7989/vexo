@@ -347,12 +347,22 @@ const GameRail: React.FC<{
 // ─── Main Hub View ───────────────────────────────────────────────────────────
 
 export const GamesHubView: React.FC = () => {
-  const { games, localRoms, openGame, addLocalFiles } = useAppStore();
+  const { games, localRoms, openGame, addLocalFiles, pcGameDownloadTarget, clearPcGameDownloadTarget } =
+    useAppStore();
   const [downloadableGames, setDownloadableGames] = useState<DownloadableGameItem[]>([]);
   const [downloadsOpen, setDownloadsOpen] = useState(false);
   const [downloadsInitialQuery, setDownloadsInitialQuery] = useState('');
   const [downloadsSelectedGame, setDownloadsSelectedGame] = useState<DownloadableGameItem | null>(null);
   const [bannerSearch, setBannerSearch] = useState('');
+
+  useEffect(() => {
+    if (pcGameDownloadTarget) {
+      setDownloadsInitialQuery('');
+      setDownloadsSelectedGame(pcGameDownloadTarget);
+      setDownloadsOpen(true);
+      clearPcGameDownloadTarget();
+    }
+  }, [pcGameDownloadTarget, clearPcGameDownloadTarget]);
 
   useEffect(() => {
     let active = true;
