@@ -57,6 +57,16 @@ class AudioEngine {
     this.audio.preload = 'auto';
     this.audio.setAttribute('playsinline', '');
     (this.audio as unknown as { webkitPlaysInline?: boolean }).webkitPlaysInline = true;
+    if (typeof document !== 'undefined') {
+      this.audio.style.display = 'none';
+      const attach = () => {
+        if (!this.audio.isConnected && document.body) {
+          document.body.appendChild(this.audio);
+        }
+      };
+      if (document.body) attach();
+      else document.addEventListener('DOMContentLoaded', attach, { once: true });
+    }
 
     this.audio.ontimeupdate = () => {
       if (this.activeBackend !== 'html') return;
