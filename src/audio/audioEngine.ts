@@ -55,6 +55,8 @@ class AudioEngine {
   constructor() {
     this.audio = new Audio();
     this.audio.preload = 'auto';
+    this.audio.setAttribute('playsinline', '');
+    (this.audio as unknown as { webkitPlaysInline?: boolean }).webkitPlaysInline = true;
 
     this.audio.ontimeupdate = () => {
       if (this.activeBackend !== 'html') return;
@@ -74,10 +76,16 @@ class AudioEngine {
     };
     this.audio.onplaying = () => {
       if (this.activeBackend !== 'html') return;
+      if (typeof navigator !== 'undefined' && 'mediaSession' in navigator) {
+        navigator.mediaSession.playbackState = 'playing';
+      }
       this.handlers.onPlaying?.();
     };
     this.audio.onpause = () => {
       if (this.activeBackend !== 'html') return;
+      if (typeof navigator !== 'undefined' && 'mediaSession' in navigator) {
+        navigator.mediaSession.playbackState = 'paused';
+      }
       this.handlers.onPause?.();
     };
   }
@@ -161,8 +169,16 @@ class AudioEngine {
     }
   }
 
+  private isMobileDevice(): boolean {
+    if (typeof navigator === 'undefined') return false;
+    return (
+      /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) ||
+      (navigator.maxTouchPoints > 1 && typeof window !== 'undefined' && window.innerWidth <= 1024)
+    );
+  }
+
   private ensureAnalyser() {
-    if (this.analyser || this.corsConnected) return;
+    if (this.analyser || this.corsConnected || this.isMobileDevice()) return;
     try {
       const AudioCtx =
         window.AudioContext ||
@@ -188,16 +204,17 @@ class AudioEngine {
     this.currentUrl = url;
 
     this.audio.pause();
-    if (allowCors && !this.corsConnected) {
+    const useCors = allowCors && !this.isMobileDevice();
+    if (useCors && !this.corsConnected) {
       this.audio.crossOrigin = 'anonymous';
-    } else if (!allowCors && !this.corsConnected) {
+    } else if (!useCors && !this.corsConnected) {
       this.audio.removeAttribute('crossorigin');
     }
     this.audio.src = url;
     this.audio.volume = this.targetVolume;
     this.audio.load();
 
-    if (allowCors) {
+    if (useCors) {
       this.ensureAnalyser();
     }
     if (this.ctx && this.ctx.state === 'suspended') {

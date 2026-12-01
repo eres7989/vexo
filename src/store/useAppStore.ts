@@ -1326,8 +1326,18 @@ export const useAppStore = create<AppState>((set, get) => {
         album: track.album || 'SQUARE Liquid Glass',
         artwork: track.cover ? [{ src: track.cover, sizes: '512x512', type: 'image/jpeg' }] : [],
       });
-      navigator.mediaSession.setActionHandler('play', () => void get().togglePlay());
-      navigator.mediaSession.setActionHandler('pause', () => void get().togglePlay());
+      navigator.mediaSession.playbackState = 'playing';
+      navigator.mediaSession.setActionHandler('play', () => {
+        if (!get().isPlaying) void get().togglePlay();
+      });
+      navigator.mediaSession.setActionHandler('pause', () => {
+        if (get().isPlaying) void get().togglePlay();
+      });
+      navigator.mediaSession.setActionHandler('seekto', (details) => {
+        if (typeof details.seekTime === 'number') {
+          get().seekTo(details.seekTime);
+        }
+      });
       navigator.mediaSession.setActionHandler('nexttrack', () => void get().nextTrack());
       navigator.mediaSession.setActionHandler('previoustrack', () => void get().prevTrack());
     }
