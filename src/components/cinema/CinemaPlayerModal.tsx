@@ -51,46 +51,81 @@ type MovieEmbedBuilder = (
   resumeSec: number
 ) => string;
 
-const MOVIE_EMBED_PROVIDERS: readonly MovieEmbedBuilder[] = [
-  // 1. Vidsrc PM -> vidprime.top (sandbox-compatible HD + resume support)
-  (id, isEp, s, e, resume) => {
-    const q = resume > 10 ? `?t=${resume}` : '';
-    return isEp ? `https://vidsrc.pm/embed/tv/${id}/${s}/${e}${q}` : `https://vidsrc.pm/embed/movie/${id}${q}`;
+type MovieEmbedProvider = {
+  name: string;
+  allowSandbox: boolean;
+  build: MovieEmbedBuilder;
+};
+
+const MOVIE_EMBED_PROVIDERS: readonly MovieEmbedProvider[] = [
+  // Sandbox-compatible providers first (popup-free)
+  {
+    name: 'Vidsrc PM',
+    allowSandbox: true,
+    build: (id, isEp, s, e, resume) => {
+      const q = resume > 10 ? `?t=${resume}` : '';
+      return isEp ? `https://vidsrc.pm/embed/tv/${id}/${s}/${e}${q}` : `https://vidsrc.pm/embed/movie/${id}${q}`;
+    },
   },
-  // 2. VidZee
-  (id, isEp, s, e) =>
-    isEp ? `https://player.vidzee.wtf/embed/tv/${id}/${s}/${e}` : `https://player.vidzee.wtf/embed/movie/${id}`,
-  // 3. PrimeSrc
-  (id, isEp, s, e) =>
-    isEp ? `https://primesrc.me/embed/tv?tmdb=${id}&season=${s}&episode=${e}` : `https://primesrc.me/embed/movie?tmdb=${id}`,
-  // 4. VidFast
-  (id, isEp, s, e) =>
-    isEp
-      ? `https://vidfast.pro/tv/${id}/${s}/${e}?autoPlay=true&title=true&poster=true&nextButton=true&autoNext=true`
-      : `https://vidfast.pro/movie/${id}?autoPlay=true`,
-  // 5. VidNest
-  (id, isEp, s, e) =>
-    isEp ? `https://vidnest.fun/tv/${id}/${s}/${e}` : `https://vidnest.fun/movie/${id}`,
-  // 6. Screenscape
-  (id, isEp, s, e) =>
-    isEp
-      ? `https://web.screenscape.fun/embed?tmdb=${id}&type=tv&s=${s}&e=${e}`
-      : `https://web.screenscape.fun/embed?tmdb=${id}&type=movie`,
-  // 7. Mapple
-  (id, isEp, s, e) =>
-    isEp ? `https://mapple.uk/watch/tv/${id}-${s}-${e}` : `https://mapple.uk/watch/movie/${id}`,
-  // 8. VidCore
-  (id, isEp, s, e) =>
-    isEp ? `https://vidcore.net/tv/${id}/${s}/${e}` : `https://vidcore.net/movie/${id}`,
-  // 9. AutoEmbed
-  (id, isEp, s, e) =>
-    isEp ? `https://autoembed.pro/embed/tv/${id}/${s}/${e}` : `https://autoembed.pro/embed/movie/${id}`,
-  // 10. VidBolt
-  (id, isEp, s, e) =>
-    isEp ? `https://vidbolt.xyz/tv/${id}/${s}/${e}` : `https://vidbolt.xyz/movie/${id}`,
-  // 11. VidQueen
-  (id, isEp, s, e) =>
-    isEp ? `https://player.vidqueen.st/embed/tv/${id}/${s}/${e}` : `https://player.vidqueen.st/embed/movie/${id}`,
+  {
+    name: 'VidZee',
+    allowSandbox: true,
+    build: (id, isEp, s, e) =>
+      isEp ? `https://player.vidzee.wtf/embed/tv/${id}/${s}/${e}` : `https://player.vidzee.wtf/embed/movie/${id}`,
+  },
+  {
+    name: 'PrimeSrc',
+    allowSandbox: true,
+    build: (id, isEp, s, e) =>
+      isEp ? `https://primesrc.me/embed/tv?tmdb=${id}&season=${s}&episode=${e}` : `https://primesrc.me/embed/movie?tmdb=${id}`,
+  },
+  {
+    name: 'VidFast',
+    allowSandbox: true,
+    build: (id, isEp, s, e) =>
+      isEp
+        ? `https://vidfast.pro/tv/${id}/${s}/${e}?autoPlay=true&title=true&poster=true&nextButton=true&autoNext=true`
+        : `https://vidfast.pro/movie/${id}?autoPlay=true`,
+  },
+  {
+    name: 'Screenscape',
+    allowSandbox: true,
+    build: (id, isEp, s, e) =>
+      isEp
+        ? `https://web.screenscape.fun/embed?tmdb=${id}&type=tv&s=${s}&e=${e}`
+        : `https://web.screenscape.fun/embed?tmdb=${id}&type=movie`,
+  },
+  // Backup providers that require unsandboxed iframe to play
+  {
+    name: 'VidNest',
+    allowSandbox: false,
+    build: (id, isEp, s, e) =>
+      isEp ? `https://vidnest.fun/tv/${id}/${s}/${e}` : `https://vidnest.fun/movie/${id}`,
+  },
+  {
+    name: 'Mapple',
+    allowSandbox: false,
+    build: (id, isEp, s, e) =>
+      isEp ? `https://mapple.uk/watch/tv/${id}-${s}-${e}` : `https://mapple.uk/watch/movie/${id}`,
+  },
+  {
+    name: 'VidCore',
+    allowSandbox: false,
+    build: (id, isEp, s, e) =>
+      isEp ? `https://vidcore.net/tv/${id}/${s}/${e}` : `https://vidcore.net/movie/${id}`,
+  },
+  {
+    name: 'VidBolt',
+    allowSandbox: false,
+    build: (id, isEp, s, e) =>
+      isEp ? `https://vidbolt.xyz/tv/${id}/${s}/${e}` : `https://vidbolt.xyz/movie/${id}`,
+  },
+  {
+    name: 'VidQueen',
+    allowSandbox: false,
+    build: (id, isEp, s, e) =>
+      isEp ? `https://player.vidqueen.st/embed/tv/${id}/${s}/${e}` : `https://player.vidqueen.st/embed/movie/${id}`,
+  },
 ];
 
 export const CinemaPlayerModal: React.FC = () => {
@@ -830,6 +865,8 @@ export const CinemaPlayerModal: React.FC = () => {
     Boolean(activeCinema.episodes && activeCinema.episodes.length > 0);
 
   // Candidate movie URLs with autoplay and timestamp resume
+  const activeMovieProvider =
+    MOVIE_EMBED_PROVIDERS[movieServerIndex % MOVIE_EMBED_PROVIDERS.length] || MOVIE_EMBED_PROVIDERS[0];
   const getCleanStreamUrl = () => {
     if (!currentTmdbId) {
       const raw = (activeCinema.streamUrl || '').trim();
@@ -843,12 +880,11 @@ export const CinemaPlayerModal: React.FC = () => {
     }
     const epNum = activeEpisodeNumber || 1;
     const sNum = isTvSeries ? effectiveSeason : activeSeasonNumber || activeCinema.season || 1;
-    const builder =
-      MOVIE_EMBED_PROVIDERS[movieServerIndex % MOVIE_EMBED_PROVIDERS.length] || MOVIE_EMBED_PROVIDERS[0];
-    return builder(currentTmdbId, isEpisodeBased, sNum, epNum, latchedResumeSec);
+    return activeMovieProvider.build(currentTmdbId, isEpisodeBased, sNum, epNum, latchedResumeSec);
   };
 
   const streamEmbedUrl = getCleanStreamUrl();
+  const useMovieSandbox = currentTmdbId ? activeMovieProvider.allowSandbox : true;
 
   // Active anime server with clean proxy (cross-origin loopback isolation or opaque sandbox) and timestamp resume
   const activeAnimeServer = animeServers[animeServerIndex % (animeServers.length || 1)];
@@ -1079,7 +1115,9 @@ export const CinemaPlayerModal: React.FC = () => {
                         loadTimeoutRef.current = null;
                       }
                     }}
-                    sandbox="allow-scripts allow-same-origin allow-forms allow-presentation"
+                    {...(useMovieSandbox
+                      ? { sandbox: 'allow-scripts allow-same-origin allow-forms allow-presentation' }
+                      : {})}
                     referrerPolicy="no-referrer"
                     allow="autoplay *; encrypted-media *; fullscreen *; picture-in-picture *"
                     allowFullScreen
