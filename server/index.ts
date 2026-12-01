@@ -1519,6 +1519,60 @@ app.get('/api/movies/resolve', async (req, res) => {
   }
 });
 
+// Fast 2.5s embed health checker for Cinema auto-failover
+app.get('/api/cinema/check-embed', async (req, res) => {
+  const rawUrl = String(req.query.url || '').trim();
+  if (!rawUrl || !rawUrl.startsWith('https://')) {
+    res.json({ ok: false, reason: 'invalid_url' });
+    return;
+  }
+
+  try {
+    const safeUrl = await assertSafePublicUrl(rawUrl);
+    const r = await fetchWithSafeRedirects(
+      safeUrl.toString(),
+      {
+        method: 'GET',
+        headers: {
+          'User-Agent':
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+          Accept: 'text/html,application/xhtml+xml,*/*;q=0.8',
+        },
+        signal: AbortSignal.timeout(2600),
+      },
+      2
+    );
+
+    const xfo = (r.headers.get('x-frame-options') || '').toUpperCase();
+    if (xfo.includes('DENY') || xfo.includes('SAMEORIGIN')) {
+      await r.body?.cancel().catch(() => {});
+      res.json({ ok: false, reason: 'x_frame_options' });
+      return;
+    }
+
+    // Treat 403/405 as possibly Cloudflare browser-check (let browser iframe try), fail on 404/5xx
+    if (r.status >= 400 && r.status !== 403 && r.status !== 405) {
+      await r.body?.cancel().catch(() => {});
+      res.json({ ok: false, reason: `http_${r.status}` });
+      return;
+    }
+
+    const text = (await r.text().catch(() => '')).slice(0, 6000);
+    if (/domain (?:may be |is )for sale|this site can.?t be reached|error 52[0-9]/i.test(text)) {
+      res.json({ ok: false, reason: 'dead_domain' });
+      return;
+    }
+
+    res.json({ ok: true, status: r.status });
+  } catch (err) {
+    if (err instanceof SsrfBlockedError || err instanceof InvalidUrlError) {
+      res.json({ ok: false, reason: 'blocked' });
+      return;
+    }
+    res.json({ ok: false, reason: 'unreachable' });
+  }
+});
+
 // ---------------- TV SERIES & TORRENTCLAW INTEGRATION ----------------
 app.get('/api/cinema/watch-hub', async (_req, res) => {
   try {

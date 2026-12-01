@@ -189,6 +189,7 @@ export const CinemaPlayerModal: React.FC = () => {
   const bufferingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const loadTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const toastTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const autoFailoverCountRef = useRef<number>(0);
   const createdVideoBlobUrlRef = useRef<string | null>(null);
   const suppressRemoteSyncRef = useRef<boolean>(false);
 
@@ -297,9 +298,10 @@ export const CinemaPlayerModal: React.FC = () => {
     }
   }, [activeCinema, resolvedUrl]);
 
-  // Reset latched resume timestamp when switching title, season, or episode
+  // Reset latched resume timestamp & failover counter when switching title, season, or episode
   useEffect(() => {
     setLatchedResumeSec(0);
+    autoFailoverCountRef.current = 0;
   }, [activeCinema?.id, activeSeasonNumber, activeEpisodeNumber]);
 
   // Revoke any remaining locally created video blob URL & clear timers on unmount
@@ -703,24 +705,64 @@ export const CinemaPlayerModal: React.FC = () => {
     };
   }, [activeCinema?.kind, resolvedUrl, showTrailer, triggerNextAnimeServer, triggerNextMovieServer]);
 
-  // Initial stream watchdog: only failover if embed frame fails to finish loading within 14s
+  // 3-second stream watchdog + backend embed health checker: auto-switch if provider fails or stalls
   useEffect(() => {
     if (loadTimeoutRef.current) clearTimeout(loadTimeoutRef.current);
     hasStartedPlayingRef.current = false;
     iframeLoadedRef.current = false;
     setIsBuffering(false);
 
-    loadTimeoutRef.current = setTimeout(() => {
-      if (!hasStartedPlayingRef.current && !iframeLoadedRef.current && !resolvedUrl && !showTrailer) {
-        if (activeCinema?.kind === 'anime' && animeServers.length > 1) {
-          triggerNextAnimeServer('load_timeout');
-        } else if (activeCinema?.kind !== 'anime' && (activeCinema?.tmdbId || resolvedTmdbId)) {
-          triggerNextMovieServer('load_timeout');
-        }
+    if (resolvedUrl || showTrailer || !activeCinema) return;
+
+    const isAnime = activeCinema.kind === 'anime';
+    const maxAttempts = isAnime ? Math.max(0, animeServers.length - 1) : MOVIE_EMBED_PROVIDERS.length - 1;
+    const canAutoRetry = () => autoFailoverCountRef.current < maxAttempts;
+
+    const triggerAutoRetry = (reason: string) => {
+      if (!canAutoRetry()) return;
+      autoFailoverCountRef.current += 1;
+      if (isAnime && animeServers.length > 1) {
+        triggerNextAnimeServer(reason);
+      } else if (!isAnime && (activeCinema.tmdbId || resolvedTmdbId)) {
+        triggerNextMovieServer(reason);
       }
-    }, 14000);
+    };
+
+    loadTimeoutRef.current = setTimeout(() => {
+      if (!hasStartedPlayingRef.current && !iframeLoadedRef.current) {
+        triggerAutoRetry('load_timeout');
+      }
+    }, 3000);
+
+    // Also run a fast server-side embed check for external HTTPS embed URLs
+    const activeUrl = isAnime
+      ? (animeServers[animeServerIndex % (animeServers.length || 1)]?.iframe ?? '')
+      : streamEmbedUrl || '';
+    const controller = new AbortController();
+    let healthRetryTimer: ReturnType<typeof setTimeout> | null = null;
+    const startedAt = Date.now();
+
+    if (activeUrl.startsWith('https://')) {
+      fetch(`/api/cinema/check-embed?url=${encodeURIComponent(activeUrl)}`, {
+        signal: controller.signal,
+      })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data: { ok?: boolean } | null) => {
+          if (controller.signal.aborted || !data || data.ok !== false) return;
+          if (hasStartedPlayingRef.current) return;
+          const remainingMs = Math.max(0, 3000 - (Date.now() - startedAt));
+          healthRetryTimer = setTimeout(() => {
+            if (!hasStartedPlayingRef.current) {
+              triggerAutoRetry('health_check');
+            }
+          }, remainingMs);
+        })
+        .catch(() => {});
+    }
 
     return () => {
+      controller.abort();
+      if (healthRetryTimer) clearTimeout(healthRetryTimer);
       if (loadTimeoutRef.current) {
         clearTimeout(loadTimeoutRef.current);
         loadTimeoutRef.current = null;
@@ -731,6 +773,7 @@ export const CinemaPlayerModal: React.FC = () => {
     animeServerIndex,
     resolvedUrl,
     showTrailer,
+    activeCinema?.id,
     activeCinema?.kind,
     activeCinema?.tmdbId,
     resolvedTmdbId,
