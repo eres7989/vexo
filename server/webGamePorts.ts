@@ -2,6 +2,7 @@ import https from 'node:https';
 import { load } from 'cheerio';
 import { fetchWithSafeRedirects } from './netGuard.js';
 import type { GameCatalogItem } from './gamesProviders.js';
+import gameportsFallback from './data/gameportsFallback.json';
 
 const UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
@@ -163,9 +164,9 @@ export async function getGamePortsCatalog(): Promise<GameCatalogItem[]> {
       });
     });
 
-    return items;
+    return items.length > 0 ? items : (gameportsFallback as GameCatalogItem[]);
   } catch {
-    return [];
+    return gameportsFallback as GameCatalogItem[];
   }
 }
 
